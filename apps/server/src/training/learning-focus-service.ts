@@ -23,7 +23,7 @@ export class LearningFocusService {
    const profile=activeProfileId(this.db);if(!profile||!store.has(profile))throw error;
    recommended={...this.compute(),focus:null};
   }
-  return store.present(recommended,(days,control,focusId,cohort,anchors)=>this.compute(days,control,focusId,cohort,anchors));
+  return store.present(recommended,(days,control,focusId,cohort,anchors,recall)=>this.compute(days,control,focusId,cohort,anchors,recall));
  }
  choose(profile:string,focusId:string,gameDays:number|null,control:string|undefined,expectedPlanId:string|null,expectedCohort?:string):LearningFocusPlan {
   if(profile!==activeProfileId(this.db))throw new Error('Your player changed. Reload the learning focus.');
@@ -36,7 +36,7 @@ export class LearningFocusService {
   if(profile!==activeProfileId(this.db))throw new Error('Your player changed. Reload the learning focus.');
   new PersonalPlanStore(this.db).keep(profile,planId,this.compute(gameDays,control));return this.get(gameDays,control);
  }
- private compute(gameDays:number|null=null,requestedControl?:string,preferredFocus?:string,requestedCohort?:string,anchorIds:string[]=[]):LearningFocusPlan {
+ private compute(gameDays:number|null=null,requestedControl?:string,preferredFocus?:string,requestedCohort?:string,anchorIds:string[]=[],recallItems:string[]=[]):LearningFocusPlan {
   gameDays=parseGameDays(gameDays);const profile=activeProfileId(this.db);
   if(!profile)return {profileId:null,gameDays,timeControl:null,timeControls:[],cohort:null,eligibleGames:0,analysedGames:0,focus:null,message:'Import and analyse some games to find a learning focus.'};
   const games=(this.db.prepare(`SELECT g.*,ar.id AS run_id,ar.engine_name,ar.engine_version,ar.depth,ar.multipv,ar.threads,ar.hash_mb,
@@ -93,15 +93,21 @@ export class LearningFocusService {
    return {key,items,unique,score:recent,severity:unique.reduce((sum,item)=>sum+(item.chance_loss??0),0)/unique.length};
   }).sort((a,b)=>b.score-a.score||b.severity-a.severity||a.key.localeCompare(b.key));
   const top=preferredFocus?ranked.find(group=>group.key===preferredFocus):ranked[0];
-  const due=top?.items.filter(item=>item.due_at<=now()).sort((a,b)=>(a.attempts-a.successes>0?-1:0)-(b.attempts-b.successes>0?-1:0)||b.game.played_at.localeCompare(a.game.played_at))??[];
+  const recall=new Set(recallItems);
+  const due=top?.items.filter(item=>item.due_at<=now()).sort((a,b)=>
+   Number(recall.has(b.id))-Number(recall.has(a.id))||
+   Number(b.attempts>b.successes)-Number(a.attempts>a.successes)||
+   b.game.played_at.localeCompare(a.game.played_at))??[];
   const selected:typeof due=[];for(const item of due){if(!selected.some(chosen=>chosen.game_id===item.game_id))selected.push(item);if(selected.length===3)break;}
-  const focus=top?{id:top.key,title:top.unique[0]!.pattern,provisional:top.unique.length<2,games:top.unique.length,
-    lesson:tacticalLesson(top.unique[0]!.motif,top.unique[0]!.defending),
+  const sources=top?[...top.unique].sort((a,b)=>b.game.played_at.localeCompare(a.game.played_at)).slice(0,5):[];
+  const example=sources[0];
+  const focus=top&&example?{id:top.key,title:example.pattern,provisional:top.unique.length<2,games:top.unique.length,
+    lesson:tacticalLesson(example.motif,example.defending),
     transfer:focusTransfer(this.db,eligible,top.items,profile),
     reason:`${top.unique.length<2?'Provisional: one supporting game.':'Recurring pattern.'} Seen in ${top.unique.length} of ${eligible.length} comparable analysed games. Recent recurrence is prioritised, then severity.`,
     nextStep:selected.length?`Practise ${selected.length} due positions from different games, then revisit the supporting decisions.`:'No positions are due. Review a supporting game or return after the next scheduled review.',
     dueCount:selected.length,nextDueAt:top.items.map(item=>item.due_at).sort()[0]??null,
-    sources:top.unique.sort((a,b)=>b.game.played_at.localeCompare(a.game.played_at)).slice(0,5).map(item=>({gameId:item.game_id,ply:item.ply-1,white:item.game.white_name,black:item.game.black_name,playedAt:item.game.played_at})),itemIds:selected.map(item=>item.id)}:null;
+    sources:sources.map(item=>({gameId:item.game_id,ply:item.ply-1,checkpointId:`engine:${item.source_move_id}`,white:item.game.white_name,black:item.game.black_name,playedAt:item.game.played_at})),itemIds:selected.map(item=>item.id)}:null;
   return {profileId:profile,gameDays,timeControl:control,timeControls:controls,cohort,eligibleGames:eligible.length,analysedGames:games.length,focus,
     message:focus?'Based on verified tactical exercises in up to 100 recent analysed games. Other weaknesses may be unclassified.':'No verified tactical pattern is available in this evidence window. This is not proof of mistake-free play.'};
  }

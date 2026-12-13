@@ -7,6 +7,7 @@ import {GameReplayService} from "../dist/apps/server/src/games/game-replay-servi
 import {OpeningGameService} from "../dist/apps/server/src/openings/opening-game-service.js";
 import {OpeningReviewService} from "../dist/apps/server/src/openings/opening-review-service.js";
 import {setActiveProfile} from "../dist/apps/server/src/training/profile.js";
+import {tacticalExample} from "../dist/packages/contracts/src/tactical-lessons.js";
 // Focused real-engine checks. Disposable memory database; never a live library.
 import assert from 'node:assert/strict';
 import {loadConfig} from '../dist/apps/server/src/config.js';
@@ -53,16 +54,32 @@ try {
       setActiveProfile(db,saved.profileId);
       const focus=new LearningFocusService(db,new V1TrainingService(db)).get().focus;
       assert.equal(focus?.title,'Spotting winning forks');assert(focus.itemIds.includes(item.id));
+      assert.match(focus.lesson.habit,/opponent’s reply and what you can still capture/);
+      assert.equal(focus.sources[0].checkpointId,`engine:${move}`);
     }
   }else assert.equal(items.length,f.expected?2:0,f.name);
   if(index===0)assert(['best','good','inaccuracy'].includes(row.grade));
   const responses=items.length?db.prepare('SELECT move_san FROM acceptable_responses WHERE item_id=?').all(items[0].id).map(r=>r.move_san):[];
   if(process.argv.includes('--learning-quality')){
     setActiveProfile(db,saved.profileId);
-    const replay=new GameReplayService(db,new OpeningGameService(db),new OpeningReviewService(db)).get(game);
+    const service=new GameReplayService(db,new OpeningGameService(db),new OpeningReviewService(db));
+    const replay=service.get(game);
     const point=replay.checkpoints.find(p=>p.id===`engine:${move}`);
     if(f.missedFork)assert(point?.categories?.includes('attacking')&&point.pattern==='fork',`${f.name}: source review`);
     else assert.equal(Boolean(point?.categories?.includes('defending')),f.expected,`${f.name}: defensive filter`);
+    if(f.missedFork||f.motif==='forced_mate'){
+      const decision=service.act(game,{snapshotId:replay.snapshotId,version:replay.version,action:'jump',ply:point.ply,checkpointId:point.id});
+      assert.equal(decision.feedback,null);
+      const feedback=service.act(game,{snapshotId:decision.snapshotId,version:decision.version,action:'reveal'}).feedback;
+      const example=tacticalExample(replay.moves[point.ply].fenBefore,!f.missedFork,feedback.teachingLines);
+      assert(example,`${f.name}: missing coaching example`);
+      if(f.missedFork){
+        assert.match(example,/Before you moved, you had Nc[27]\+/);
+        assert.match(example,/Stockfish’s saved reply is /);
+      } else {
+        assert.match(example,/your opponent had Qh[45]# \(checkmate\)/);
+      }
+    }
   }
   results.push({name:f.name,motif:f.motif??'existing_regression',expectedTactical:f.expected,passed:true,missedFork:Boolean(f.missedFork),grade:row.grade,chanceLoss:row.chance_loss,exercises:items.length,responses});
  }

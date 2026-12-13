@@ -222,7 +222,7 @@ export function GameReview({ refreshToken, focusToken, onTrain, onOpeningPractic
   const [view,setView]=useState(gameRoute(window.location.hash).view);
   const libraryScroll=useRef(0);
   const navigate=(next:"library"|"patterns")=>{setView(next);if(next==="library")window.dispatchEvent(new Event("game-review-updated"));window.history.pushState(null,"",next==="patterns"?"#games?view=patterns":"#games");requestAnimationFrame(()=>window.scrollTo({top:next==="library"?libraryScroll.current:0,behavior:"instant"}));};
-  const [inspectMove,setInspectMove]=useState<{ply:number;requestId:number}|null>(null);
+  const [inspectMove,setInspectMove]=useState<{ply:number;requestId:number;checkpointId?:string}|null>(null);
   const [games, setGames] = useState<GameSummary[]>([]);
   const [review, setReview] = useState<Review | null>(null);
   const [concepts, setConcepts] = useState<Concept[]>([]);
@@ -256,10 +256,9 @@ export function GameReview({ refreshToken, focusToken, onTrain, onOpeningPractic
       const nextReview = await get<Review>(`/api/v1/games/${gameId}/review`, controller.signal);
       if (controller.signal.aborted) return;
       setReview(nextReview);
-      const target=new URLSearchParams(window.location.hash.split('?')[1]??''),rawPly=target.get('ply');
-      const ply=rawPly===null?NaN:Number(rawPly);
-      if(!updateLocation&&target.get('game')===gameId&&Number.isSafeInteger(ply)&&ply>=0&&ply<=10000)
-        setInspectMove({ply,requestId:Date.now()});
+      const target=gameRoute(window.location.hash);
+      if(!updateLocation&&target.gameId===gameId&&target.ply!==null)
+        setInspectMove({ply:target.ply,requestId:Date.now(),...(target.checkpointId?{checkpointId:target.checkpointId}:{})});
       setShowAll(false);
       setOpeningStarting(false);
     } catch (loadError) {

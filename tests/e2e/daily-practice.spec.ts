@@ -89,6 +89,7 @@ test('reviews key decisions with one board, plays the defensive reply and schedu
  await expect(replay.getByRole('region',{name:'Lesson from this decision',exact:true})).toBeHidden();
  await replay.getByRole('button',{name:'Show answer',exact:true}).click();
  await expect(replay.getByRole('region',{name:'Lesson from this decision',exact:true})).toContainText('escape squares');
+  await expect(replay.getByRole('region',{name:'Lesson from this decision',exact:true})).toContainText('After g4, your opponent had Qh4# (checkmate)');
  await replay.getByText('Understand this decision on the board',{exact:true}).click();
  await replay.getByRole('button',{name:'What the opponent could do after your game move',exact:true}).click();
  await replay.getByRole('button',{name:'Next example move',exact:true}).click();

@@ -157,6 +157,40 @@ it('records study from provenance-bound attempts, retains it after evidence chan
  expect(f.service.get().personalPlan).toBeNull();expect(()=>f.service.keep(f.profile,saved.personalPlan!.id,null)).toThrow('player changed');
 });
 
+it('uses the first delayed result for each saved exercise and never upgrades it after a retry',async()=>{
+ vi.useFakeTimers({toFake:['Date']});
+ vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));
+ const f=await fixture(),rec=f.service.get();
+ f.service.choose(f.profile,rec.focus!.id,null,'rapid',null);
+ const [first,second]=rec.focus!.itemIds;
+ const attempts=new AttemptLifecycle(f.sql),answers=new TrainingService(f.sql);
+ const reveal=(item:string)=>answers.reveal(attempts.start(item).attemptId);
+ const solve=(item:string)=>answers.answer(attempts.start(item).attemptId,'check','d8h4');
+ reveal(first!);reveal(second!);
+ vi.setSystemTime(new Date('2026-11-02T11:59:59Z'));
+ expect(solve(first!).moveCorrect).toBe(true);
+ expect(f.service.get().personalPlan!.recall).toMatchObject({studied:2,tested:0,recalled:0});
+
+ vi.setSystemTime(new Date('2026-11-02T12:00:00Z'));
+ attempts.start(second!); // An abandoned start makes the next start a retry.
+ expect(solve(second!).moveCorrect).toBe(true);
+ expect(f.service.get().personalPlan!.recall.tested).toBe(0);
+
+ vi.setSystemTime(new Date('2026-11-03T12:00:00Z'));
+ reveal(first!);
+ const unverified=attempts.start(second!);
+ f.sql.prepare("UPDATE training_game_review_context SET exercise_fingerprint='changed' WHERE attempt_id=?").run(unverified.attemptId);
+ answers.answer(unverified.attemptId,'check','d8h4');
+ expect(solve(first!).moveCorrect).toBe(true);
+ expect(f.service.get().personalPlan!.recall).toEqual({delayHours:24,studied:2,tested:1,recalled:0,revealed:1});
+
+ vi.setSystemTime(new Date('2026-11-04T12:00:00Z'));
+ expect(solve(second!).moveCorrect).toBe(true);
+ expect(new LearningFocusService(f.sql,training!).get().personalPlan!.recall)
+  .toEqual({delayHours:24,studied:2,tested:2,recalled:1,revealed:1});
+ expect(f.sql.prepare('SELECT COUNT(*) FROM training_attempts').pluck().get()).toBe(9);
+});
+
 it('does not infer automatic thinking causes and preserves superseded learner reports',async()=>{
  const f=await fixture(),item=f.service.get().focus!.itemIds[0]!;
  f.sql.prepare("INSERT OR REPLACE INTO training_item_concepts(item_id,concept_id,source,confidence,is_primary,active) VALUES (?,'process.calculation_failure','automatic',0.4,1,1)").run(item);

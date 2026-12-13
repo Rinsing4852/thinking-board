@@ -1248,7 +1248,7 @@ export interface LearningFocusPlan {
  profileId:string|null;gameDays:number|null;timeControl:string|null;timeControls:string[];cohort:string|null;
  eligibleGames:number;analysedGames:number;message:string;
  focus:null|{transfer?:FocusTransfer|null;lesson?:{warning:string;habit:string}|null;id:string;title:string;provisional:boolean;games:number;reason:string;nextStep:string;dueCount:number;nextDueAt:string|null;
- sources:Array<{gameId:string;ply:number;white:string;black:string;playedAt:string}>;itemIds:string[]};
+ sources:Array<{gameId:string;ply:number;checkpointId?:string;white:string;black:string;playedAt:string}>;itemIds:string[]};
 }
 
 export interface PlanMeasure {
@@ -1258,5 +1258,10 @@ export interface PlanMeasure {
 export interface PersonalLearningPlan {
  id:string;chosenAt:string;reviewedAt:string;studiedAt:string|null;evidenceStatus:'current'|'superseded';reasonAtChoice:string;
  baseline:{groups:PlanMeasure[];excludedGames:number};followUp:{groups:PlanMeasure[];excludedGames:number}|null;
+ recall:FocusRecall;
  history:Array<{id:string;title:string;chosenAt:string;replacedAt:string|null;studiedAt:string|null}>;
+}
+
+export interface FocusRecall {
+ delayHours:number; studied:number; tested:number; recalled:number; revealed:number;
 }

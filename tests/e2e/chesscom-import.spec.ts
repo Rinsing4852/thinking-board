@@ -46,6 +46,19 @@ test("imports Chess.com games through the existing review and requested-analysis
   if (!(await add.evaluate(element => (element as HTMLDetailsElement).open))) await add.locator("summary").first().click();
   await expect(card.locator("summary").first()).toContainText(`Connected as ${username}`);
   expect(syncRequests).toBe(2); // First automatic check + explicit sync; reload is fresh.
+  // A late PGN backfill must stay below the games fetched by the recent sync.
+  const backfill=await page.request.post('/api/v1/imports/pgn',{data:{
+    playerName:`Learner ${info.project.name}`,
+    pgn:['Archive opponent','Undated opponent'].map((opponent,index)=>
+      `[White "Learner ${info.project.name}"]\n[Black "${opponent}"]\n[Date "${index===0?'2020.01.01':'????.??.??'}"]\n[Result "1-0"]\n\n1. c4 e5 1-0`).join('\n\n'),
+  }});
+  expect((await backfill.json()).imported).toBe(2);
+  await page.reload();
+  const opponents=page.getByRole('table',{name:/Your games/}).locator('.game-opponent');
+  await expect(opponents).toHaveCount(7);
+  await expect(opponents.first()).toHaveText('Fixture opponent');
+  await expect(opponents.nth(5)).toHaveText('Archive opponent');
+  await expect(opponents.last()).toHaveText('Undated opponent');
   await page.goto(`/#games?game=${imported[0].id}`);
   await openGameReport(page);
   const report = page.getByRole("region", { name: "Game move-quality report", exact: true });
@@ -91,7 +104,7 @@ test("imports Chess.com games through the existing review and requested-analysis
   await expect(page.getByLabel("Chess.com username",{exact:true})).toHaveValue("");
   expect((await (await page.request.get("/api/v1/chesscom/connection")).json()).connected).toBe(false);
   await page.request.post(`/api/v1/profiles/${existing.profileId}/activate`);
-  expect((await (await page.request.get("/api/v1/games")).json()).games).toHaveLength(5);
+  expect((await (await page.request.get("/api/v1/games")).json()).games).toHaveLength(7);
 });
 
 test('shows a failed automatic Chess.com check and allows manual retry without falsely advancing freshness', async ({page},info) => {

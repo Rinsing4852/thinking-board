@@ -11,6 +11,11 @@ export function PersonalPlanDetails({plan}:{plan:PersonalLearningPlan|null|undef
  return <details><summary>Saved plan and progress</summary>
   <p><strong>At choice:</strong> {plan.reasonAtChoice}</p>
   <p>{plan.studiedAt?`First study of this plan: ${date(plan.studiedAt)}. Answers and reveals count as study, not mastery.`:'Not studied since choosing this plan.'}</p>
+  <h4>Recall after {plan.recall.delayHours} hours</h4>
+  {plan.recall.tested
+    ? <p>{plan.recall.recalled}/{plan.recall.tested} moves found without a reveal · {plan.recall.revealed} answers shown.</p>
+    : <p>{plan.recall.studied} studied · no delayed checks yet.</p>}
+  <p>Counts the first check per saved exercise after a full day away from it in recorded practice.</p>
   <div className="quality-table-wrap"><table className="quality-trends-table"><caption>All serious errors around this plan</caption><thead><tr><th>Sample</th><th>Errors / 100</th><th>Blunders</th><th>Sample size</th></tr></thead><tbody>{rows('At choice',plan.baseline.groups)}{rows('After study',plan.followUp?.groups??[])}</tbody></table></div>
   <p>Errors / 100 means mistakes + blunders per 100 own moves.</p>
   <details><summary>Dates and rating ranges</summary>{([['At choice',plan.baseline.groups],['After study',plan.followUp?.groups??[]]] as const).flatMap(([period,groups])=>groups.map(group=><p key={`${period}:${group.source}:${group.playerColor}`}><strong>{period} · {groupLabel(group)}:</strong> {sample(group)}</p>))}</details>

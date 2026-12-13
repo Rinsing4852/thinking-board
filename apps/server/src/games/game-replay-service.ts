@@ -7,6 +7,7 @@ import {tacticalEvidence,verifiedMatingAnswers} from "./game-tactical-evidence.j
 import { CandidateGenerator } from "../analysis/candidate-generator.js";
 import { Chess } from "chess.js";
 import type { GameOpeningConnection,GameReplayAction,GameReplayCheckpoint,GameReplayMove,GameReplayResponse,GameReviewTeachingLine,Color,GamePracticeRound } from "../../../../packages/contracts/src/api.js";
+import {betterContinuationLabel,opponentContinuationLabel} from "../../../../packages/contracts/src/tactical-lessons.js";
 import { GAME_PRACTICE_FILTERS, selectGamePractice } from "../../../../packages/contracts/src/game-practice.js";
 import type { SqliteDatabase } from "../db/database.js";
 import { activeProfileId } from "../training/profile.js";
@@ -96,12 +97,12 @@ export class GameReplayService {
           {centipawnsWhite:leading.cp,mateInWhite:leading.mate},{centipawnsWhite:line.cp,mateInWhite:line.mate},game.player_color,
         )).map(({uci,san})=>({uci,san}));
         const teachingLines:GameReviewTeachingLine[]=[];
-        if(leading)teachingLines.push(this.teachingLine(move.fenBefore,leading.pv,leading.uci,"A better continuation"));
+        if(leading)teachingLines.push(this.teachingLine(move.fenBefore,leading.pv,leading.uci,betterContinuationLabel));
         const reply=this.db.prepare(`SELECT el.move_uci AS uci,el.pv_uci_json AS pv,el.mate_in_white AS mate FROM position_analyses pa
           JOIN engine_lines el ON el.position_analysis_id=pa.id JOIN moves m ON m.to_position_id=pa.position_id
           WHERE m.id=? AND pa.run_id=? AND el.rank=1`).get(move.id,source.run) as {uci:string;pv:string;mate:number|null}|undefined;
         if(reply){let pv:string[]=[];try{pv=JSON.parse(reply.pv);}catch{};
-          teachingLines.push(this.teachingLine(move.fenBefore,JSON.stringify([move.uci,...(Array.isArray(pv)&&pv[0]===reply.uci?pv:[reply.uci])]),move.uci,"What the opponent could do after your game move"));}
+          teachingLines.push(this.teachingLine(move.fenBefore,JSON.stringify([move.uci,...(Array.isArray(pv)&&pv[0]===reply.uci?pv:[reply.uci])]),move.uci,opponentContinuationLabel));}
         const evidence=tacticalEvidence(move.fenBefore,move.fenAfter,move.uci,game.player_color,leading,reply,Boolean(mistake.meaningful));
         const matingAnswers=evidence.mateIn!==undefined?verifiedMatingAnswers(move.fenBefore,legal,game.player_color):undefined;
         // An alternative winning mate is not a missed opportunity when the game

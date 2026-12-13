@@ -811,7 +811,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
              EXISTS(SELECT 1 FROM game_review_replays r WHERE r.game_id=games.id) AS hasSavedReview,
              (SELECT json_array_length(s.content_json,'$.points') FROM game_review_replays r
                JOIN game_review_snapshots s ON s.id=r.snapshot_id WHERE r.game_id=games.id) AS reviewDecisions
-      FROM games WHERE profile_id = ? ORDER BY created_at DESC
+      FROM games WHERE profile_id = ? ORDER BY julianday(played_at) DESC, created_at DESC, id
     `).all(activeProfileId(database.connection)).map(row=>{const {identity_key,headers_json,...game}=row as Record<string,unknown>&{id:string;identity_key:string|null;headers_json:string};return {...game,source:gameSource(identity_key,headers_json),analysis:analyses.get(game.id)??null,reviewProgress:summaries.get(game.id)??{status:"not_started",reviewedCount:0,totalCount:0}};})};
   });
 

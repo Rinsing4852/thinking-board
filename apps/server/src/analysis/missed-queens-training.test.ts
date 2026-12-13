@@ -9,6 +9,10 @@ import { AnalysisService } from "./analysis-service.js";
 import { TrainingService } from "../training/training-service.js";
 import { V1TrainingService } from "../training/v1-training-service.js";
 import { AttemptLifecycle } from "../training/attempt-lifecycle.js";
+import { OpeningGameService } from "../openings/opening-game-service.js";
+import { OpeningReviewService } from "../openings/opening-review-service.js";
+import { GameReplayService } from "../games/game-replay-service.js";
+import { tacticalExample } from "../../../../packages/contracts/src/tactical-lessons.js";
 
 const databases: Database[] = [];
 afterEach(() => { for (const db of databases.splice(0)) db.close(); });
@@ -32,16 +36,25 @@ function fixture() {
   position("after",move.to_position_id,425,["Qxd7","Ne5","Qxd5","Rad8","Qe4","dxe3"]);
   const service=new AnalysisService(db,loadConfig());service.backfillBlunderChecks();service.backfillWhatChanged();service.backfillV1();
   const item=(mode:string)=>db.prepare("SELECT id FROM training_items WHERE source_move_id=? AND mode=? AND active=1").pluck().get(move.id,mode) as string;
-  return {db,service,item,training:new TrainingService(db),v1:new V1TrainingService(db),attempts:new AttemptLifecycle(db)};
+  return {db,service,item,game,moveId:move.id,training:new TrainingService(db),v1:new V1TrainingService(db),attempts:new AttemptLifecycle(db)};
 }
 
 describe("missed queen opportunities and exposed pieces",()=>{
   it("asks for Black's missed Qxh3 before exd4 while independently training White's Qxd7 punishment",()=>{
     const f=fixture();
     expect(f.training.next("early",f.item("blunder_check"))).toMatchObject({exerciseKind:"missed_opportunity",playerColor:"black",candidateMoveSan:"exd4",moveNumber:28});
-    expect(f.training.answer(f.attempts.start(f.item("blunder_check")).attemptId,"capture","d7h3")).toMatchObject({outcome:"excellent",playedMoveSan:"Qxh3",lesson:{warning:expect.stringContaining("you gaining material"),habit:expect.stringContaining("recaptures")}});
+    expect(f.training.answer(f.attempts.start(f.item("blunder_check")).attemptId,"capture","d7h3")).toMatchObject({outcome:"excellent",playedMoveSan:"Qxh3",lesson:{warning:expect.stringContaining("enemy piece"),habit:expect.stringContaining("strongest reply")}});
     expect(f.v1.nextPunish("early",f.item("punish_blunder"))).toMatchObject({opponentColor:"white",badMoveSan:"exd4"});
     expect(f.v1.answerPunish(f.attempts.start(f.item("punish_blunder")).attemptId,"h3d7")).toMatchObject({outcome:"excellent",playedMoveSan:"Qxd7"});
+    const replay=new GameReplayService(f.db,new OpeningGameService(f.db),new OpeningReviewService(f.db));
+    const saved=replay.get(f.game);
+    const point=saved.checkpoints.find(point=>point.id===`engine:${f.moveId}`)!;
+    const opened=replay.act(f.game,{snapshotId:saved.snapshotId,version:saved.version,action:"jump",ply:point.ply,checkpointId:point.id});
+    expect(opened.feedback).toBeNull();
+    const reviewed=replay.act(f.game,{snapshotId:opened.snapshotId,version:opened.version,action:"reveal"});
+    const example=tacticalExample(saved.moves[point.ply]!.fenBefore,false,reviewed.feedback!.teachingLines!);
+    expect(example).toContain("Qxh3 (capturing the queen on h3)");
+    expect(example).toContain("saved reply is dxe5");
   });
   it("accepts the winning capture, opened diagonal and danger to Black's queen as distinct correct observations",()=>{
     const f=fixture(), item=f.item("what_changed"); expect(item).toBeTruthy();

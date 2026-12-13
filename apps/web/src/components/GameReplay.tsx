@@ -1,4 +1,4 @@
-import {tacticalLesson} from '../../../../packages/contracts/src/tactical-lessons';
+import {tacticalExample,tacticalLesson} from '../../../../packages/contracts/src/tactical-lessons';
 import { useEffect,useRef,useState } from "react";
 import type { GameReplayAction,GameReplayResponse } from "../../../../packages/contracts/src/api";
 import { get,post } from "../api";
@@ -60,11 +60,14 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
   },[requestedPosition,data,busy,needsReload]);
   useEffect(()=>setWalkthrough(null),[data?.snapshotId,data?.version]);
   const point=data?.checkpoints.find(point=>point.id===data.activeCheckpointId);
-  const lesson=point?.kind==='engine'?tacticalLesson(point.pattern??'',Boolean(point.categories?.includes('defending')&&!point.categories?.includes('attacking'))):null;
+  const defending=Boolean(point?.categories?.includes('defending')&&!point.categories.includes('attacking'));
+  const lesson=point?.kind==='engine'?tacticalLesson(point.pattern??'',defending):null;
   const blocked=busy||needsReload||Boolean(focusedPractice&&data?.activeCheckpointId!==requestedPosition?.checkpointId);
   const practiceActive=data?.practice?.status==='active';
   const markedPoints=data?.checkpoints.filter(point=>!practiceActive||data.practice!.checkpointIds.includes(point.id))??[];
   const teaching=data?.feedback?.teachingLines??[];
+  const exampleFen=point&&data?.moves[point.ply]?.fenBefore;
+  const example=lesson&&exampleFen&&data?.phase==='feedback'?tacticalExample(exampleFen,defending,teaching):null;
   const frame=walkthrough?teaching[walkthrough.line]?.steps[walkthrough.step]:null;
   const nextPoint=data?.checkpoints.find((point,index)=>point.ply>data.currentPly||(point.ply===data.currentPly&&index>data.checkpoints.findIndex(p=>p.id===data.activeCheckpointId)));
   return <section className="panel game-replay" aria-label="Saved game replay">
@@ -127,7 +130,7 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
             {data.feedback&&<div className="game-replay-feedback"><strong>{data.feedback.message}</strong>
               {data.phase==="feedback"&&<>{lesson&&<section className="game-decision-lesson" aria-label="Lesson from this decision">
                   <h4>What to look for next time</h4>
-                  <p><strong>Warning sign:</strong> {lesson.warning}</p>
+                  <p><strong>{example?'In this position:':'Warning sign:'}</strong> {example??lesson.warning}</p>
                   <p><strong>Checking habit:</strong> {lesson.habit}</p>
                 </section>}<p>Accepted in this saved review: {data.feedback.answers.map(answer=>answer.san).join(", ")}</p><p>{data.feedback.explanation}</p>
                 {teaching.some(line=>line.steps.length>0)&&<details className="game-teaching-lines"><summary>Understand this decision on the board</summary>

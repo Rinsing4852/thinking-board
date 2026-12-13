@@ -1,6 +1,7 @@
 // Regression based on a supplied game; public fixture has anonymised player headers.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import {tacticalExample} from '../dist/packages/contracts/src/tactical-lessons.js';
 import {loadConfig} from '../dist/apps/server/src/config.js';
 import {Database} from '../dist/apps/server/src/db/database.js';
 import {ImportService} from '../dist/apps/server/src/imports/import-service.js';
@@ -69,6 +70,11 @@ try{
  act('jump',{ply:key.ply,checkpointId:key.id});assert.equal(review.feedback,null);act('reveal');
  assert.equal(review.feedback.teachingLines[0].steps[0].san,'Qxh3');
  assert.deepEqual(review.feedback.teachingLines[1].steps.slice(0,2).map(step=>step.san),['exd4','Qxd7']);
+ const before=review.moves[key.ply].fenBefore;
+ const attack=tacticalExample(before,false,review.feedback.teachingLines);
+ const defence=tacticalExample(before,true,review.feedback.teachingLines);
+ assert.match(attack,/Before you moved, you had Qxh3 \(capturing the queen on h3\)\. Stockfish’s saved reply is /);
+ assert.match(defence,/After exd4, your opponent had Qxd7 \(capturing the queen on d7\)/);
  const attemptCount=db.prepare('SELECT COUNT(*) FROM training_attempts').pluck().get();act('schedule');
  assert.equal(db.prepare('SELECT COUNT(*) FROM training_attempts').pluck().get(),attemptCount);
  assert(Date.parse(db.prepare('SELECT due_at FROM game_review_practice_followups').pluck().get())>=Date.now()+86_390_000);
