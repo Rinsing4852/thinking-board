@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {learningCohort} from './learning-cohort.js';
 import {Chess} from 'chess.js';
 import type {LearningFocusPlan,PersonalLearningPlan,PlanMeasure} from '../../../../packages/contracts/src/api.js';
 import type {SqliteDatabase} from '../db/database.js';
@@ -7,14 +7,14 @@ import {gameSource} from '../games/game-source.js';
 import {id,now} from '../lib/ids.js';
 import {timeControl} from '../analysis/game-quality-service.js';
 import {focusRecall} from './focus-recall.js';
+import {recognitionSummary} from './focus-recognition.js';
+import type {StudyAnchor} from './focus-transfer.js';
 
 type Row={id:string;profile_id:string;chosen_at:string;reviewed_at:string;snapshot_json:string;evidence_json:string;baseline_json:string;kept_suggestion:string|null;first_studied_at:string|null};
 type Evidence={itemId:string;gameId:string;runId:string;hash:string};
 type Sample={id:string;run:string;date:string;source:PlanMeasure['source'];color:PlanMeasure['playerColor'];moves:number;serious:number;blunders:number;rating:number|null;opponent:number|null};
 type Baseline={groups:PlanMeasure[];excludedGames:number;samples:Sample[]};
-export type FocusComputer=(days:number|null,control?:string,focusId?:string,cohort?:string,anchorIds?:string[],recallItems?:string[])=>LearningFocusPlan;
-export const learningCohort=(row:{engine_name:string;engine_version:string;depth:number;multipv:number;threads:number;hash_mb:number;rule_version:string|null})=>
- createHash('sha256').update(JSON.stringify([row.engine_name,row.engine_version,row.depth,row.multipv,row.threads,row.hash_mb,row.rule_version])).digest('hex').slice(0,20);
+export type FocusComputer=(days:number|null,control?:string,focusId?:string,cohort?:string,anchorIds?:string[],recallItems?:string[],study?:StudyAnchor|null)=>LearningFocusPlan;
 const suggestionKey=(plan:LearningFocusPlan)=>JSON.stringify([plan.focus?.id,plan.cohort,plan.gameDays,plan.timeControl]);
 
 /** Persists choices and evidence, never grades answers or owns a review schedule. */
@@ -33,19 +33,24 @@ export class PersonalPlanStore {
    return !current?.active||current.run!==item.runId||trainingExerciseFingerprint(this.db,item.itemId,'blunder_check')!==item.hash;
   });
   const recall=focusRecall(this.db,row.profile_id,row.chosen_at,evidence,Date.now());
+  const study=this.firstStudy(row,evidence);
+  const studyGame=study?this.db.prepare(`SELECT ti.game_id FROM personal_learning_plans p
+   JOIN training_attempts ta ON ta.id=p.first_attempt_id JOIN training_items ti ON ti.id=ta.item_id
+   WHERE p.id=? AND ti.profile_id=p.profile_id`).pluck().get(row.id) as string|undefined:undefined;
   let current:LearningFocusPlan=saved;
-  try{current=compute(saved.gameDays,saved.timeControl??undefined,saved.focus!.id,saved.cohort??undefined,[...new Set(evidence.map(e=>e.gameId))],recall.ready);}catch{/* Preserve the chosen plan even when its former scope has no current evidence. */}
+  try{current=compute(saved.gameDays,saved.timeControl??undefined,saved.focus!.id,saved.cohort??undefined,[...new Set(evidence.map(e=>e.gameId))],recall.ready,
+    study&&studyGame?{practisedAt:study,gameId:studyGame}:null);}catch{/* Preserve the chosen plan even when its former scope has no current evidence. */}
   const usable=!stale&&current!==saved&&Boolean(current.focus);
   const focus=usable?current.focus!:{...saved.focus!,itemIds:[],dueCount:0,nextDueAt:null,transfer:null,lesson:null,
    sources:saved.focus!.sources.map(({checkpointId:_,...source})=>source),
    nextStep:'Review the changed evidence before continuing this plan.'};
-  const study=this.firstStudy(row,evidence);
   const baseline=JSON.parse(row.baseline_json) as Baseline;
   const followUp=study?this.measure(row.profile_id,saved,study):null;
   const history=(this.db.prepare("SELECT id,chosen_at,replaced_at,first_studied_at,snapshot_json FROM personal_learning_plans WHERE profile_id=? AND status='replaced' ORDER BY chosen_at DESC,rowid DESC LIMIT 5").all(row.profile_id) as Array<{id:string;chosen_at:string;replaced_at:string|null;first_studied_at:string|null;snapshot_json:string}>).map(p=>({id:p.id,title:(JSON.parse(p.snapshot_json) as LearningFocusPlan).focus!.title,chosenAt:p.chosen_at,replacedAt:p.replaced_at,studiedAt:p.first_studied_at}));
   const personalPlan:PersonalLearningPlan={id:row.id,chosenAt:row.chosen_at,reviewedAt:row.reviewed_at,studiedAt:study,
    evidenceStatus:usable?'current':'superseded',reasonAtChoice:saved.focus!.reason,
-   baseline:{groups:baseline.groups,excludedGames:baseline.excludedGames},followUp:followUp?{groups:followUp.groups,excludedGames:followUp.excludedGames}:null,recall:recall.result,history};
+   baseline:{groups:baseline.groups,excludedGames:baseline.excludedGames},followUp:followUp?{groups:followUp.groups,excludedGames:followUp.excludedGames}:null,
+   recall:recall.result,recognition:recognitionSummary(this.db,row.id),history};
   const changed=Boolean(recommended.focus)&&(recommended.focus!.id!==saved.focus!.id||recommended.cohort!==saved.cohort||recommended.timeControl!==saved.timeControl);
   const suggestion=changed?{id:recommended.focus!.id,title:recommended.focus!.title,kept:row.kept_suggestion===suggestionKey(recommended),gameDays:recommended.gameDays,timeControl:recommended.timeControl,cohort:recommended.cohort}:null;
   return {...current,profileId:row.profile_id,gameDays:saved.gameDays,timeControl:saved.timeControl,cohort:saved.cohort,focus,personalPlan,suggestion,

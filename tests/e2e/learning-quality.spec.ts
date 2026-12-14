@@ -73,7 +73,8 @@ test('[G3_COACH_UI] [G3_UI] explains a recurring weakness, links its games and s
  await expect(focus).toContainText('Not studied since choosing this plan');
  await expect(focus.getByRole('heading',{name:'Recall after 24 hours'})).toBeVisible();
  await expect(focus).toContainText('0 studied · no delayed checks yet');
- await expect(focus.getByRole('table',{name:'All serious errors around this plan'})).toContainText('2 games · 4 own moves');
+ await focus.getByText('Baseline saved when you chose this focus',{exact:true}).click();
+ await expect(focus.getByRole('table',{name:'Serious errors at choice'})).toContainText('2 games · 4 own moves');
 
  await focus.getByText('Supporting games and evidence',{exact:true}).click();await expect(focus.getByRole('link')).toHaveCount(3);
  await focus.screenshot({path:info.outputPath('learning-focus.png')});
@@ -100,6 +101,40 @@ test('[G3_COACH_UI] [G3_UI] explains a recurring weakness, links its games and s
  await expect(focus).toContainText('2 studied · no delayed checks yet');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await focus.screenshot({path:info.outputPath('saved-plan-complete.png')});
+
+ // The actual learner has only the two identical study games here, so model
+ // a stocked library at the response boundary to exercise the board and controls.
+ const quiet={fen:'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',side:'white'};
+ const threat={fen:'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2',side:'black'};
+ const reviewedQuiet={kind:'quiet',result:'quiet',line:['Bb5','a6','Ba4'],gameId:'example',ply:4};
+ await page.route(`**/api/v1/practice/focus/${chosen}/recognition`,async route=>{
+   if(route.request().method()==='GET')return route.continue();
+   const body=route.request().postDataJSON();
+   if(body.action==='start')return route.fulfill({json:{round:{id:'example',index:0,total:2,position:quiet,feedback:[]}}});
+   if(body.index===0){
+    expect(body.answer).toEqual({kind:'quiet'});
+    return route.fulfill({json:{round:{id:'example',index:1,total:2,position:threat,feedback:[]}}});
+   }
+   expect(body.answer).toEqual({kind:'move',uci:'d8h4'});
+   return route.fulfill({json:{round:{id:'example',index:2,total:2,position:null,
+    feedback:[reviewedQuiet,{kind:'threat',result:'found',line:['Qh4#'],gameId:'example',ply:3}]},
+    summary:{found:1,detected:0,missed:0,quiet:1,false_alarm:0,unsure:0,tactical:1,threats:1,missedThreats:0,quietBoards:1}}});
+ });
+ await focus.getByText('Check recognition on new positions',{exact:true}).click();
+ await focus.getByRole('button',{name:'Start recognition check',exact:true}).click();
+ const board=focus.getByRole('grid',{name:'Recognition board',exact:true});
+ await expect(board).toHaveCount(1);
+ await expect(focus).not.toContainText('Saved Stockfish line');
+ await focus.getByRole('button',{name:'No clear tactic',exact:true}).click();
+ await expect(focus).toContainText('Position 2 of 2');
+ await expect(focus).not.toContainText('Saved Stockfish line');
+ await focus.getByRole('button',{name:'I see a tactic',exact:true}).click();
+ await board.getByRole('gridcell',{name:'d8 black queen',exact:true}).click();
+ await board.getByRole('gridcell',{name:'h4 empty',exact:true}).click();
+ await focus.getByRole('button',{name:'Check my move',exact:true}).click();
+ await expect(focus).toContainText('Recognition check complete.');
+ await expect(focus).toContainText('The saved analysis stayed roughly level.');
+ await expect(focus).toContainText('1/1 tactics found');
 
  expect(await(await page.request.get('/api/v1/jobs/active')).json()).toBeNull();
 });

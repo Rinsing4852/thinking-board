@@ -1,6 +1,7 @@
-import {focusTransfer} from './focus-transfer.js';
+import {focusTransfer,type StudyAnchor} from './focus-transfer.js';
 import {linkFocusRound} from './daily-practice-link.js';
-import {PersonalPlanStore,learningCohort} from './personal-plan-store.js';
+import {PersonalPlanStore} from './personal-plan-store.js';
+import {learningCohort} from './learning-cohort.js';
 import {Chess} from 'chess.js';
 import type {LearningFocusPlan,TrainingSessionResponse} from '../../../../packages/contracts/src/api.js';
 import type {SqliteDatabase} from '../db/database.js';
@@ -23,7 +24,7 @@ export class LearningFocusService {
    const profile=activeProfileId(this.db);if(!profile||!store.has(profile))throw error;
    recommended={...this.compute(),focus:null};
   }
-  return store.present(recommended,(days,control,focusId,cohort,anchors,recall)=>this.compute(days,control,focusId,cohort,anchors,recall));
+  return store.present(recommended,(days,control,focusId,cohort,anchors,recall,study)=>this.compute(days,control,focusId,cohort,anchors,recall,study));
  }
  choose(profile:string,focusId:string,gameDays:number|null,control:string|undefined,expectedPlanId:string|null,expectedCohort?:string):LearningFocusPlan {
   if(profile!==activeProfileId(this.db))throw new Error('Your player changed. Reload the learning focus.');
@@ -36,22 +37,27 @@ export class LearningFocusService {
   if(profile!==activeProfileId(this.db))throw new Error('Your player changed. Reload the learning focus.');
   new PersonalPlanStore(this.db).keep(profile,planId,this.compute(gameDays,control));return this.get(gameDays,control);
  }
- private compute(gameDays:number|null=null,requestedControl?:string,preferredFocus?:string,requestedCohort?:string,anchorIds:string[]=[],recallItems:string[]=[]):LearningFocusPlan {
+ private compute(gameDays:number|null=null,requestedControl?:string,preferredFocus?:string,requestedCohort?:string,anchorIds:string[]=[],recallItems:string[]=[],study?:StudyAnchor|null):LearningFocusPlan {
   gameDays=parseGameDays(gameDays);const profile=activeProfileId(this.db);
   if(!profile)return {profileId:null,gameDays,timeControl:null,timeControls:[],cohort:null,eligibleGames:0,analysedGames:0,focus:null,message:'Import and analyse some games to find a learning focus.'};
-  const games=(this.db.prepare(`SELECT g.*,ar.id AS run_id,ar.engine_name,ar.engine_version,ar.depth,ar.multipv,ar.threads,ar.hash_mb,
+  const reviewedGames=(this.db.prepare(`SELECT g.*,ar.id AS run_id,ar.engine_name,ar.engine_version,ar.depth,ar.multipv,ar.threads,ar.hash_mb,
     (SELECT rule_version FROM game_move_quality WHERE run_id=ar.id LIMIT 1) AS rule_version
     FROM games g JOIN analysis_runs ar ON ar.game_id=g.id AND ar.status='completed'
     WHERE g.profile_id=? AND ar.id=(SELECT id FROM analysis_runs WHERE game_id=g.id AND status='completed' ORDER BY completed_at DESC,rowid DESC LIMIT 1)
     AND (g.id IN (SELECT id FROM games WHERE profile_id=? AND EXISTS(SELECT 1 FROM analysis_runs WHERE game_id=games.id AND status='completed') ORDER BY played_at DESC,id LIMIT 100)
       ${anchorIds.length?`OR g.id IN (${anchorIds.map(()=>'?').join(',')})`:''})
     ORDER BY g.played_at DESC,g.id`).all(profile,profile,...anchorIds) as Array<Game&{engine_name:string;engine_version:string;depth:number;multipv:number;threads:number;hash_mb:number;rule_version:string|null;initial_fen:string}>)
-    .filter(g=>g.played_at&&Number.isFinite(Date.parse(g.played_at))&&Date.parse(g.played_at)<=Date.now()&&g.result!=='*'&&g.initial_fen===new Chess().fen()&&(!gameDays||anchorIds.includes(g.id)||Date.parse(g.played_at)>=Date.now()-gameDays*86400000))
+    .filter(g=>g.played_at&&Number.isFinite(Date.parse(g.played_at))&&Date.parse(g.played_at)<=Date.now()&&g.result!=='*'&&g.initial_fen===new Chess().fen())
     .map(g=>({...g,control:timeControl(g.headers_json),cohort:learningCohort(g)}));
+  const games=reviewedGames.filter(g=>!gameDays||anchorIds.includes(g.id)||Date.parse(g.played_at)>=Date.now()-gameDays*86400000);
   const controls=[...new Set(games.map(g=>g.control))].sort(),control=requestedControl??(controls.includes('rapid')?'rapid':controls[0]??null);
   if(requestedControl&&!controls.includes(requestedControl))throw new Error('No analysed games for that time control.');
   const sameControl=games.filter(g=>g.control===control),cohort=requestedCohort??sameControl[0]?.cohort??null;
-  const eligible=sameControl.filter(g=>g.cohort===cohort),byGame=new Map(eligible.map(g=>[g.id,g]));
+  const eligible=sameControl.filter(g=>g.cohort===cohort);
+  const comparison=study?reviewedGames.filter(g=>g.control===control&&g.cohort===cohort&&
+   (!gameDays||g.id===study.gameId||Date.parse(g.played_at)>=Date.parse(study.practisedAt)-gameDays*86400000)):eligible;
+  const practiceGames=new Set(eligible.map(g=>g.id));
+  const byGame=new Map([...eligible,...comparison].map(g=>[g.id,g]));
   const groups=new Map<string,Array<Item&{game:Game;pattern:string;motif:string;defending:boolean}>>();
   const savedMateLimit=Number(this.db.prepare("SELECT value FROM app_state WHERE key=?").pluck().get(`practice_mate:${profile}`)??2);
   const mateLimit=Number.isInteger(savedMateLimit)&&savedMateLimit>=1&&savedMateLimit<=4?savedMateLimit:2;
@@ -87,10 +93,12 @@ export class LearningFocusService {
    row.chance_loss=this.db.prepare('SELECT chance_loss FROM game_move_quality WHERE run_id=? AND move_id=?').pluck().get(game.run_id,row.source_move_id) as number|undefined??null;
    const list=groups.get(key)??[];list.push({...row,game,pattern,motif,defending:!attacking});groups.set(key,list);
   }
-  const ranked=[...groups].map(([key,items])=>{
+  const ranked=[...groups].flatMap(([key,allItems])=>{
+   const items=allItems.filter(item=>practiceGames.has(item.game_id));
+   if(!items.length)return [];
    const unique=[...new Map([...items].sort((a,b)=>(a.chance_loss??0)-(b.chance_loss??0)).map(item=>[item.game_id,item])).values()];
    const recent=unique.reduce((sum,item)=>sum+Math.exp(-Math.max(0,Date.now()-Date.parse(item.game.played_at))/2592000000),0);
-   return {key,items,unique,score:recent,severity:unique.reduce((sum,item)=>sum+(item.chance_loss??0),0)/unique.length};
+   return [{key,items,allItems,unique,score:recent,severity:unique.reduce((sum,item)=>sum+(item.chance_loss??0),0)/unique.length}];
   }).sort((a,b)=>b.score-a.score||b.severity-a.severity||a.key.localeCompare(b.key));
   const top=preferredFocus?ranked.find(group=>group.key===preferredFocus):ranked[0];
   const recall=new Set(recallItems);
@@ -103,7 +111,7 @@ export class LearningFocusService {
   const example=sources[0];
   const focus=top&&example?{id:top.key,title:example.pattern,provisional:top.unique.length<2,games:top.unique.length,
     lesson:tacticalLesson(example.motif,example.defending),
-    transfer:focusTransfer(this.db,eligible,top.items,profile),
+    transfer:focusTransfer(this.db,comparison,top.allItems,profile,study),
     reason:`${top.unique.length<2?'Provisional: one supporting game.':'Recurring pattern.'} Seen in ${top.unique.length} of ${eligible.length} comparable analysed games. Recent recurrence is prioritised, then severity.`,
     nextStep:selected.length?`Practise ${selected.length} due positions from different games, then revisit the supporting decisions.`:'No positions are due. Review a supporting game or return after the next scheduled review.',
     dueCount:selected.length,nextDueAt:top.items.map(item=>item.due_at).sort()[0]??null,

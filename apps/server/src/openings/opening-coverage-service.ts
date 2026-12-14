@@ -45,7 +45,8 @@ export class OpeningCoverageService {
 
   /** Preparation recommendations are independent of the chosen memory session.
    * First compare local game evidence; only the selected repertoire can fetch
-   * the next bounded Lichess sample batch. */
+   * the next bounded Lichess sample batch. Break otherwise equal suggestions
+   * in favour of a repertoire the learner can edit. */
   async recommended(ratingGroup = 1600, local = true, preferredId?: string): Promise<OpeningCoverageResponse | null> {
     if (!RATINGS.has(ratingGroup)) throw new Error("Choose a supported Lichess rating group");
     const profileId = ensureActiveProfile(this.db);
@@ -55,7 +56,8 @@ export class OpeningCoverageService {
         JOIN opening_lines line ON line.chapter_id = chapter.id AND line.active = 1
         WHERE chapter.repertoire_id = r.id AND chapter.active = 1)
       ORDER BY (SELECT COUNT(*) FROM games game WHERE game.profile_id = ? AND game.player_color = r.learner_color) DESC,
-        CASE WHEN r.id = ? THEN 0 ELSE 1 END, r.name`)
+        CASE WHEN r.id = ? THEN 0 ELSE 1 END,
+        EXISTS (SELECT 1 FROM opening_imports oi WHERE oi.repertoire_id = r.id) DESC, r.name`)
       .all(profileId, profileId, preferredId ?? "") as Array<{ id: string }>;
     let best: OpeningCoverageResponse | null = null;
     let bestScore = -1;

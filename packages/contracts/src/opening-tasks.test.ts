@@ -14,6 +14,8 @@ const rare = task("rare", { reachPercent: .1 });
 const scenarios: Array<[string, OpeningCoverageGap[], string | null]> = [
   ["real missing reply before untested content", [untested, observed], "observed"],
   ["repeated encounter before single encounter", [observed, repeated], "repeated"],
+  ["repeated missing reply before missed recall", [due, repeated], "repeated"],
+  ["missed recall before a single missing reply", [observed, due], "review"],
   ["memory review before untested content", [untested, due], "review"],
   ["common missing reply before rare reply", [rare, common], "common"],
   ["observed reply before population-only reply", [common, observed], "observed"],

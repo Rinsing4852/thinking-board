@@ -1,3 +1,5 @@
+import {FocusRecognitionService,recognitionSummary} from "./training/focus-recognition.js";
+import type { RecognitionAnswer } from "../../../packages/contracts/src/api.js";
 import {LearningFocusService} from "./training/learning-focus-service.js";
 import { DailyPracticeService } from "./training/daily-practice-service.js";
 import { GameQualityService } from "./analysis/game-quality-service.js";
@@ -95,9 +97,26 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   const candidateTraining = new CandidateTrainingService(database.connection, config,reviewedInTraining);
   const v1Training = new V1TrainingService(database.connection, config,reviewedInTraining);
   const learningFocus=new LearningFocusService(database.connection,v1Training);
+  const recognition=new FocusRecognitionService(database.connection,()=>learningFocus.get());
   app.get('/api/v1/practice/focus',async(request,reply)=>{try{const query=request.query as {gameDays?:unknown;timeControl?:string};return learningFocus.get(parseGameDays(query.gameDays),query.timeControl);}catch(error){return reply.code(400).send({error:error instanceof Error?error.message:'Could not load learning focus'});}});
   app.post('/api/v1/practice/focus/start',async(request,reply)=>{try{const body=request.body as {profileId?:unknown;focusId?:unknown;gameDays?:unknown;timeControl?:string};return learningFocus.start(requiredString(body.profileId,'Player'),requiredString(body.focusId,'Focus'),parseGameDays(body.gameDays),body.timeControl);}catch(error){return reply.code(400).send({error:error instanceof Error?error.message:'Could not start focused practice'});}});
   const attempts = new AttemptLifecycle(database.connection);
+  app.get<{Params:{planId:string}}>('/api/v1/practice/focus/:planId/recognition',async(request,reply)=>{
+    try{return {round:recognition.get(request.params.planId)};}
+    catch(error){return reply.code(400).send({error:error instanceof Error?error.message:'Could not load the recognition check'});}
+  });
+  app.post<{Params:{planId:string}}>('/api/v1/practice/focus/:planId/recognition',async(request,reply)=>{
+    try{
+      const body=(request.body??{}) as Record<string,unknown>;
+      if(body.action==='start')return {round:recognition.start(request.params.planId,typeof body.afterRoundId==='string'?body.afterRoundId:null)};
+      if(body.action==='answer') {
+        const answer=body.answer as RecognitionAnswer;
+        const round=recognition.answer(request.params.planId,requiredString(body.roundId,'Round'),typeof body.index==='number'?body.index:-1,answer);
+        return {round,...(round&&!round.position?{summary:recognitionSummary(database.connection,request.params.planId)}:{})};
+      }
+      throw new Error('Choose a recognition check action.');
+    }catch(error){return reply.code(400).send({error:error instanceof Error?error.message:'Could not save the recognition check'});}
+  });
   app.post('/api/v1/practice/focus/plan',async(request,reply)=>{
     try{
       const body=(request.body??{}) as Record<string,unknown>;

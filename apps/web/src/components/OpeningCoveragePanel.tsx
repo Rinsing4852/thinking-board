@@ -80,21 +80,7 @@ export function OpeningCoveragePanel({ coverage, busy, disabled, useExplorer, no
     {notice && <p className={notice.error ? "error" : "status"} role={notice.error ? "alert" : "status"}>{notice.message}</p>}
     {!useExplorer && <p className="opening-coverage-note">Reply frequencies off. Saved responses and practice are still available.</p>}
     {coverage && <>
-      {coverage.personal && <section className="opening-personal-coverage" aria-label="Coverage from your games">
-        <h4>What happened in your games</h4>
-        {coverage.scope && <small>{coverage.scope.personal}</small>}
-        <p>{coverage.personal.replyOccurrences ? <><strong>{coverage.personal.preparedPercent}%</strong> of opponent replies seen at your saved positions had an answer in your repertoire · {coverage.personal.preparedReplyOccurrences}/{coverage.personal.replyOccurrences} observations.</> : "No opponent replies from your recent games reached these saved positions yet."}</p>
-        <details><summary>Which games does this use?</summary><p>Up to 100 recent imported games for this side, at positions already in your repertoire and within the selected move limit. Each position counts once per game. This does not mean the same percentage of entire games is prepared.</p></details>
-      </section>}
-      {coverage.goal && <section className="opening-personal-coverage" aria-label="Preparation goal">
-        <h4>Goal for this line</h4>
-        <p>Prepare positions expected at least once in {coverage.goal.games} games along this line.</p>
-        <p>{coverage.goal.met ? "Goal reached for the checked line and move limit." : coverage.goal.relevantMissing > 0 ? `${coverage.goal.relevantMissing} relevant replies still need an answer.` : "More reliable samples are needed before this goal can be confirmed."}</p>
-        {coverage.goal.uncertain > 0 && <small>{coverage.goal.uncertain} positions have uncertain frequency data.</small>}
-        <small>Includes any stopping points you chose. Change the encounter goal and time control in Opening settings. The move limit stays a separate safety cap.</small>
-      </section>}
-      <h4>Start here</h4>
-      <p>Preparation tasks, not chess mistakes.</p>
+      <h4>Your next opening task</h4>
       <div className="opening-coverage-tasks">{tasks.map(gap => <article key={openingTask(gap).id} data-task-id={openingTask(gap).id}>
         <strong>{gap.status === "needs_practice" ? "Practise your response to" : gap.status === "idea_only" ? "Review your idea for" : "Consider a response to"} {gap.moveSan}</strong>
         <p>{gap.responseLineId && responseTitles.get(gap.responseLineId) || `${gap.chapterTitle} · ${gap.lineTitle}`}</p>
@@ -117,6 +103,19 @@ export function OpeningCoveragePanel({ coverage, busy, disabled, useExplorer, no
           <button className="text-button" disabled={locked} onClick={() => onTaskChoice?.(openingTask(gap).id,"restore")}>Restore suggestion</button></article>)}
       </details>}
       {candidates.length > 1 && <button className="text-button" onClick={() => setShowAll(!showAll)}>{showAll ? "Show just the next task" : `See all ${candidates.length} practice and preparation tasks`}</button>}
+      {coverage.personal && <section className="opening-personal-coverage" aria-label="Coverage from your games">
+        <h4>What happened in your games</h4>
+        {coverage.scope && <small>{coverage.scope.personal}</small>}
+        <p>{coverage.personal.replyOccurrences ? <><strong>{coverage.personal.preparedPercent}%</strong> of opponent replies seen at your saved positions had an answer in your repertoire · {coverage.personal.preparedReplyOccurrences}/{coverage.personal.replyOccurrences} observations.</> : "No opponent replies from your recent games reached these saved positions yet."}</p>
+        <details><summary>Which games does this use?</summary><p>Up to 100 recent imported games for this side, at positions already in your repertoire and within the selected move limit. Each position counts once per game. This does not mean the same percentage of entire games is prepared.</p></details>
+      </section>}
+      {coverage.goal && <section className="opening-personal-coverage" aria-label="Preparation goal">
+        <h4>Goal for this line</h4>
+        <p>Have an answer for replies you’d expect to see at least once in {coverage.goal.games} games.</p>
+        <p>{coverage.goal.met ? "You have answers for the likely replies in this check." : coverage.goal.relevantMissing > 0 ? `${coverage.goal.relevantMissing} relevant replies still need an answer.` : "More reliable samples are needed before this goal can be confirmed."}</p>
+        {coverage.goal.uncertain > 0 && <small>{coverage.goal.uncertain} positions have uncertain frequency data.</small>}
+        <small>Includes any stopping points you chose. Change the encounter goal and time control in Opening settings. The move limit stays a separate safety cap.</small>
+      </section>}
 <details className="opening-coverage-details" open={detailsOpen} onToggle={event => setDetailsOpen(event.currentTarget.open)}><summary>Detailed estimates and practice history</summary>
       <ul className="opening-coverage-task-counts" aria-label="Types of next steps">
         {toPractise > 0 && <li><strong>{toPractise}</strong> saved {toPractise === 1 ? "response" : "responses"} to practise</li>}

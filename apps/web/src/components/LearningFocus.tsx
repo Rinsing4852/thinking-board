@@ -1,3 +1,4 @@
+import {RecognitionCheck} from './RecognitionCheck';
 import {PersonalPlanDetails} from './PersonalPlanDetails';
 import {FocusTransfer} from './FocusTransfer';
 import {useEffect,useRef,useState} from 'react';
@@ -10,7 +11,7 @@ function sourceLink(source:NonNullable<LearningFocusPlan['focus']>['sources'][nu
  return `#games?${params}`;
 }
 
-export function LearningFocus({refreshToken,gameDays,onStart}:{refreshToken:number;gameDays:number|null;onStart:(session:TrainingSessionResponse)=>void}){
+export function LearningFocus({refreshToken,gameDays,onStart,recognitionAvailable}:{refreshToken:number;gameDays:number|null;recognitionAvailable:boolean;onStart:(session:TrainingSessionResponse)=>void}){
  const generation=useRef(0),pending=useRef<AbortController|null>(null);
  const [plan,setPlan]=useState<LearningFocusPlan|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0),[control,setControl]=useState('');
  useEffect(()=>{const abort=new AbortController();pending.current=abort;generation.current++;setPlan(null);setError('');setBusy(false);
@@ -39,8 +40,10 @@ export function LearningFocus({refreshToken,gameDays,onStart}:{refreshToken:numb
  {plan.focus.sources[0]&&<p><a href={sourceLink(plan.focus.sources[0])}>Study an example</a></p>}
   <button className="secondary" disabled={busy||!plan.focus.dueCount} onClick={()=>{const request=generation.current;setBusy(true);void post<TrainingSessionResponse>('/api/v1/practice/focus/start',{profileId:plan.profileId,focusId:plan.focus!.id,gameDays:plan.gameDays,...plan.timeControl?{timeControl:plan.timeControl}:{}},pending.current?.signal).then(result=>{if(request===generation.current)onStart(result);}).catch(e=>{if(request===generation.current)setError(e.message);}).finally(()=>{if(request===generation.current)setBusy(false);});}}>{busy?'Starting…':'Practise this focus'}</button>
  {!plan.focus.dueCount&&plan.focus.nextDueAt&&<p>Next review: {new Date(plan.focus.nextDueAt).toLocaleString()}.</p>}
- <PersonalPlanDetails plan={plan.personalPlan}/>
- <FocusTransfer data={plan.focus.transfer}/>
+ {recognitionAvailable&&plan.personalPlan?.evidenceStatus==='current'&&<RecognitionCheck key={plan.personalPlan.id} planId={plan.personalPlan.id}
+   onRecorded={recognition=>setPlan(current=>current?.personalPlan?.id===plan.personalPlan?.id&&current?.personalPlan?{...current,personalPlan:{...current.personalPlan,recognition}}:current)}/>}
+ {plan.personalPlan?<PersonalPlanDetails plan={plan.personalPlan} transfer={plan.focus.transfer}/>
+  :<FocusTransfer data={plan.focus.transfer}/>}
  <details><summary>Supporting games and evidence</summary>
 <p>{plan.message}</p><p>The daily plan uses this focus when positions are due. Saved sessions keep their original selection.</p><p>{plan.gameDays===null?'All dates':`Last ${plan.gameDays} days`} · {plan.timeControl} · {plan.eligibleGames} comparable games. Different engine settings and time controls stay separate; platform ratings are not compared.</p>
  <label>Focus time control<select value={control||plan.timeControl||''} onChange={e=>setControl(e.target.value)}>{plan.timeControls.map(value=><option key={value}>{value}</option>)}</select></label>

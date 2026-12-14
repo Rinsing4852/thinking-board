@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { DailyPracticePlan as Plan, TrainingSessionResponse } from "../../../../packages/contracts/src/api";
 import {get,post} from "../api";
 
-export function DailyPracticePlan({refreshToken,gameDays,onOpening,onThinking,onGames,onBuild,onStateChange}:{
-  refreshToken:number;gameDays:number|null;onOpening:()=>void;onThinking:(session:TrainingSessionResponse)=>void;
+export function DailyPracticePlan({refreshToken,gameDays,onOpening,onThinking,onGames,onBuild,onStateChange,recognitionAvailable}:{
+  refreshToken:number;gameDays:number|null;recognitionAvailable:boolean;onOpening:()=>void;onThinking:(session:TrainingSessionResponse)=>void;
   onGames:()=>void;onBuild:()=>void;onStateChange:(active:boolean)=>void;
 }){
   const [plan,setPlan]=useState<Plan|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -43,7 +43,7 @@ export function DailyPracticePlan({refreshToken,gameDays,onOpening,onThinking,on
       </ol>}
       {plan.status!=='completed'&&<button disabled={busy} onClick={()=>void start()}>{busy?'Starting…':plan.status==='ready'?'Start daily practice':plan.status==='empty'?plan.next==='games'?'Choose games to review':'Open my repertoires':plan.next==='opening'?'Resume opening practice':'Continue game practice'}</button>}
       {plan.gameDays!==null&&plan.thinkingCount>0&&<small>Games played in the last {plan.gameDays} days.</small>}
-      <LearningFocus refreshToken={refreshToken} gameDays={plan.gameDays} onStart={onThinking}/>
+      <LearningFocus refreshToken={refreshToken} gameDays={plan.gameDays} onStart={onThinking} recognitionAvailable={recognitionAvailable}/>
 
     </>}
     {error&&<p role="alert">{error} <button className="secondary" onClick={()=>setRetry(value=>value+1)}>Retry plan</button></p>}

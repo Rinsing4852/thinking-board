@@ -157,6 +157,25 @@ it('records study from provenance-bound attempts, retains it after evidence chan
  expect(f.service.get().personalPlan).toBeNull();expect(()=>f.service.keep(f.profile,saved.personalPlan!.id,null)).toThrow('player changed');
 });
 
+it('measures saved focus recurrence around the first study of that plan, not earlier library practice',async()=>{
+ vi.useFakeTimers({toFake:['Date']});
+ vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));
+ const f=await fixture(),before=f.service.get(),item=before.focus!.itemIds[0]!;
+ const lifecycle=new AttemptLifecycle(f.sql),answer=new TrainingService(f.sql);
+ answer.reveal(lifecycle.start(item).attemptId);
+ expect(f.service.get().focus!.transfer!.practisedAt).toBe('2026-11-01T12:00:00.000Z');
+ vi.setSystemTime(new Date('2026-11-02T12:00:00Z'));
+ const saved=f.service.choose(f.profile,before.focus!.id,null,'rapid',null);
+ expect(saved.focus!.transfer).toBeNull();
+ vi.setSystemTime(new Date('2026-11-03T12:00:00Z'));
+ answer.reveal(lifecycle.start(item).attemptId);
+ const plan=f.service.get();
+ expect(plan.focus!.transfer).toMatchObject({
+  practisedAt:plan.personalPlan!.studiedAt,before:{games:2,ownMoves:4,flaggedGames:2},after:{games:0},comparableGames:2,
+ });
+ expect(plan.personalPlan!.studiedAt).toBe('2026-11-03T12:00:00.000Z');
+});
+
 it('uses the first delayed result for each saved exercise and never upgrades it after a retry',async()=>{
  vi.useFakeTimers({toFake:['Date']});
  vi.setSystemTime(new Date('2026-11-01T12:00:00Z'));

@@ -45,7 +45,7 @@ export function OpeningRepertoireGoalPanel({repertoireId,graphKey,rating,speeds,
       {data.scan.failed>0&&<p role="status">Some common-move samples could not be refreshed. Try again later; older or missing data stays uncertain.</p>}
       <section className="opening-personal-coverage" aria-label="Repertoire preparation result">
         <h4>{data.met?"Goal reached for all saved plans":"Preparation goal not confirmed yet"}</h4>
-        <p>Your goal: save answers for positions expected at least once in {data.games} games when following each plan.</p>
+        <p>Your goal is to have an answer for replies you’d expect to see at least once in {data.games} games.</p>
         <p>{data.plans.length} of {data.plansAvailable} distinct saved plans checked · Lichess {data.ratingGroup} band · {data.speeds.join(" / ")}.</p>
         {data.gaps.length>0&&<p><strong>{data.gaps.length}</strong> missing {data.gaps.length===1?"answer found":"answers found"} in the plans checked so far.</p>}
         {!data.gaps.length&&!data.met&&data.plansAvailable>0&&<p>No missing answers found so far. The goal stays unconfirmed while plans, continuations or frequency data are still unchecked.</p>}

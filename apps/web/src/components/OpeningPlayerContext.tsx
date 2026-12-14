@@ -143,8 +143,9 @@ export function OpeningPlayerContext({ preferences, onSaved }: OpeningPlayerCont
           <small>Days and streaks use this time zone.</small>
         </label>
         <label>Preparation goal<select value={coverageGoalGames} onChange={event => setCoverageGoalGames(Number(event.target.value))}>
-          {[50,100,200,500].map(goal => <option key={goal} value={goal}>Positions expected at least once in {goal} games</option>)}
-        </select><small>A higher number includes rarer positions and more preparation.</small></label>
+          {[...new Set([50,100,coverageGoalGames,200,500])].sort((a,b)=>a-b).map(goal =>
+            <option key={goal} value={goal}>Cover positions expected once in {goal} games or more often</option>)}
+        </select><small>Start with 50 games for common replies. A larger target includes more rare replies.</small></label>
         <label>Game data time control<select value={speeds} onChange={event => setSpeeds(event.target.value)}>
           <option value="blitz,rapid,classical">Blitz, rapid and classical</option><option value="blitz">Blitz</option><option value="rapid">Rapid</option><option value="classical">Classical</option>
         </select><small>Applies to Lichess frequencies. Your own game observations stay separate.</small></label>

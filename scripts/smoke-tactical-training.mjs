@@ -8,6 +8,7 @@ import {OpeningGameService} from "../dist/apps/server/src/openings/opening-game-
 import {OpeningReviewService} from "../dist/apps/server/src/openings/opening-review-service.js";
 import {setActiveProfile} from "../dist/apps/server/src/training/profile.js";
 import {tacticalExample} from "../dist/packages/contracts/src/tactical-lessons.js";
+import {quietRecognitionLine} from "../dist/apps/server/src/training/recognition-positions.js";
 // Focused real-engine checks. Disposable memory database; never a live library.
 import assert from 'node:assert/strict';
 import {loadConfig} from '../dist/apps/server/src/config.js';
@@ -85,7 +86,14 @@ try {
  }
  if(process.argv.includes('--learning-quality')){
   const mateEngine=new UciEngine(config.stockfishBinary,1,32);
-  try{for(const fixture of [
+  try{
+   const fen='r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+   const quiet=await mateEngine.analyze(fen,18,3);
+   const lines=quiet.lines.map(line=>({uci:line.moveUci,cp:line.centipawnsWhite,mate:line.mateInWhite,depth:line.depth,pv:JSON.stringify(line.pvUci)}));
+   assert(quietRecognitionLine(fen,lines),'A near-equal board with the tempting Nxe5 capture can serve as a quiet control');
+   assert.equal(quietRecognitionLine(fen,lines.slice(0,1)),null);
+   results.push({name:'Recognition control requires multiple legal near-equal Stockfish lines',passed:true});
+   for(const fixture of [
     {fen:'7k/8/6K1/8/8/8/Q7/8 w - - 0 1',mate:1},
     {fen:'7k/8/5K2/8/8/8/Q7/8 w - - 0 1',mate:2},
     {fen:'7k/8/8/5K2/8/8/Q7/8 w - - 0 1',mate:3},

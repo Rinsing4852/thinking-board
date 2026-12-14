@@ -1066,7 +1066,7 @@ test("inspects a covered reply in its saved branch and returns to coverage witho
   await page.getByRole("button", { name: "Find repertoire gaps", exact: true }).click();
   const panel = page.getByRole("region", { name: "Repertoire coverage and gaps" });
   await panel.getByRole("button", { name: /^(Check|Recheck) coverage$/ }).click();
-  await expect(panel.getByRole("heading", { name: "Start here", exact: true })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Your next opening task", exact: true })).toBeVisible();
   const moreTasks = panel.getByRole("button", { name: /^See all / });
   if (await moreTasks.isVisible()) await moreTasks.click();
   const task = panel.locator(".opening-coverage-tasks article").filter({ hasText: "Practise your response to c5" });
@@ -1534,6 +1534,8 @@ test("tracks the daily goal, streak and activity without inflating unaided recal
   if (await resume.isVisible()) await resume.click();
   await page.getByRole("button", { name: "Hint: show the piece", exact: true }).click();
   const board = page.getByRole("grid", { name: "Chess position" });
+  await expect(page.getByRole("button", { name: "Piece highlighted", exact: true })).toBeVisible();
+  await expect(board).toHaveClass(/\binteractive\b/);
   await board.getByRole("gridcell", { name: "e2 white pawn" }).click();
   await board.getByRole("gridcell", { name: "e4 empty" }).click();
   await expect(page.getByText("Practice complete", { exact: true })).toBeVisible();

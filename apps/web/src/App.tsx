@@ -186,6 +186,7 @@ export function App() {
           <>
             <section className="hero hero-compact">
               <div><DailyPracticePlan key={profileEpoch} refreshToken={refreshToken} gameDays={gameDays}
+                  recognitionAvailable={!(session||trainingRequest||manualPractice)}
                   onOpening={()=>navigate("openings")} onThinking={startSession} onGames={()=>navigate("games")}
                   onBuild={()=>navigate("openings")} onStateChange={setDailyPlanActive}/>
 

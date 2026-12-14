@@ -1241,6 +1241,7 @@ export interface FocusTransferWindow {
 }
 export interface FocusTransfer {
  practisedAt:string;source:GameSource;playerColor:Color;incompleteGames:number;timingExcludedGames:number;before:FocusTransferWindow;after:FocusTransferWindow;
+ comparableGames?:number;
 }
 export interface LearningFocusPlan {
  personalPlan?:PersonalLearningPlan|null;
@@ -1259,9 +1260,23 @@ export interface PersonalLearningPlan {
  id:string;chosenAt:string;reviewedAt:string;studiedAt:string|null;evidenceStatus:'current'|'superseded';reasonAtChoice:string;
  baseline:{groups:PlanMeasure[];excludedGames:number};followUp:{groups:PlanMeasure[];excludedGames:number}|null;
  recall:FocusRecall;
+ recognition:RecognitionSummary;
  history:Array<{id:string;title:string;chosenAt:string;replacedAt:string|null;studiedAt:string|null}>;
 }
 
 export interface FocusRecall {
  delayHours:number; studied:number; tested:number; recalled:number; revealed:number;
+}
+
+export type RecognitionKind='opportunity'|'threat'|'quiet';
+export type RecognitionAnswer={kind:'quiet'|'unsure'}|{kind:'move';uci:string};
+export type RecognitionOutcome='found'|'detected'|'missed'|'quiet'|'false_alarm'|'unsure';
+export type RecognitionSummary=Record<RecognitionOutcome,number>&{
+ tactical:number; threats:number; missedThreats:number; quietBoards:number;
+};
+export interface RecognitionFeedback {
+ kind:RecognitionKind;result:RecognitionOutcome;line:string[];gameId:string;ply:number;
+}
+export interface RecognitionRound {
+ id:string;index:number;total:number;position:{fen:string;side:Color}|null;feedback:RecognitionFeedback[];
 }
