@@ -1,3 +1,4 @@
+import {AnalysisStatus} from './components/AnalysisSchedule';
 import {ProfilePage} from "./components/ProfilePage";
 import { DailyPracticePlan } from "./components/DailyPracticePlan";
 import { FocusProgress } from "./components/FocusProgress";
@@ -196,7 +197,7 @@ export function App() {
         {view === "today" && (
           <>
             <section className="hero hero-compact">
-              <DailyPracticePlan key={profileEpoch} refreshToken={refreshToken} gameDays={gameDays}
+              <DailyPracticePlan session={session} key={profileEpoch} refreshToken={refreshToken} gameDays={gameDays}
                 recognitionAvailable={!(session||trainingRequest||manualPractice)}
                 onOpening={()=>navigate("openings")} onThinking={startSession} onGames={()=>navigate("games")}
                 onImport={()=>openGamesAt('import')} onProfile={()=>navigate('profile')} onStateChange={setDailyPlanActive}/>
@@ -227,7 +228,7 @@ export function App() {
               }}>Back to plan</button>}
               {session && session.status !== "completed" && (
                 <div className="session-progress" aria-live="polite">
-                  <strong>Today’s session</strong>
+                  <strong>{dailyPlanActive?"Daily practice · game decisions":"Extra game practice"}</strong>
                   <span>{session.items.length - (session.completedCount ?? 0)} remaining · {session.completedCount ?? 0} completed</span>
                   <progress value={session.completedCount ?? 0} max={session.items.length} />
                   {Boolean(session.similarDeferredCount) && <span>{session.similarDeferredCount} similar tactical positions kept for later.</span>}
@@ -283,6 +284,7 @@ export function App() {
             <div className="page-heading">
               <span className="eyebrow">Patterns over time</span>
               <h1>Your progress</h1>
+              <AnalysisStatus key={profileEpoch} refresh={()=>setRefreshToken(n=>n+1)}/>
 
             </div>
             <GameQualityProgress key={profileEpoch} refreshToken={refreshToken} onOpenGames={()=>navigate("games")} onTrain={trainItem} onOpenGame={(gameId,ply)=>{

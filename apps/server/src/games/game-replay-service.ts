@@ -3,7 +3,7 @@ import {completedTrainingReview} from './training-review-link.js';
 import {gameReviewProgress,type ReviewEvent} from "./game-review-progress.js";
 import {gameSource} from './game-source.js';
 import type {CrossGameSelection,GameErrorType,GameSource,GameLibraryAnalysis} from '../../../../packages/contracts/src/api.js';
-import {tacticalEvidence,verifiedMatingAnswers} from "./game-tactical-evidence.js";
+import {forcedMate,tacticalEvidence,verifiedMatingAnswers} from "./game-tactical-evidence.js";
 import { CandidateGenerator } from "../analysis/candidate-generator.js";
 import { Chess } from "chess.js";
 import type { GameOpeningConnection,GameReplayAction,GameReplayCheckpoint,GameReplayMove,GameReplayResponse,GameReviewTeachingLine,Color,GamePracticeRound } from "../../../../packages/contracts/src/api.js";
@@ -254,18 +254,46 @@ export class GameReplayService {
     return new Map(rows.map(row=>[row.game_id,{completedAt:row.completed_at,complete:row.total>0&&row.assessed===row.total,
       assessedMoves:row.assessed,totalMoves:row.total,counts:{inaccuracy:row.inaccuracies,mistake:row.mistakes,blunder:row.blunders},reviewUpdatesAvailable:Boolean(row.pending)}]));
   }
+  private markMateDefences(content:Snapshot,revision:string):Snapshot {
+    // Derive from the saved run without replacing the learner's replay.
+    const run=JSON.parse(revision)[0];
+    if(!run||content.evidenceVersion!==1)return content;
+    for(const point of content.points){
+      if(!point.categories?.includes('defending')||point.mateIn!==undefined||!point.answers.length)continue;
+      const move=content.moves[point.ply];
+      if(!move||point.answers.some(answer=>answer.uci===move.uci))continue;
+      const line=this.db.prepare(`SELECT reply.move_uci AS uci,reply.mate_in_white AS mate
+        FROM moves m JOIN position_analyses a ON a.position_id=m.to_position_id AND a.run_id=?
+        JOIN engine_lines reply ON reply.position_analysis_id=a.id AND reply.rank=1
+        JOIN position_analyses b ON b.position_id=m.from_position_id AND b.run_id=a.run_id
+        JOIN engine_lines best ON best.position_analysis_id=b.id AND best.rank=1
+        WHERE m.id=? AND reply.mate_in_white IS NOT NULL AND best.mate_in_white IS NULL
+        AND best.centipawns_white IS NOT NULL`).get(run,point.sourceMoveId) as {uci:string;mate:number}|undefined;
+      if(!line)continue;
+      const distance=line.mate*(content.playerColor==='white'?-1:1);
+      if(distance<1||distance>4)continue;
+      for(let n=1;n<=distance;n++){
+        const proven=forcedMate(move.fenAfter,line.uci,n,1500);
+        if(proven===null)break;
+        if(proven){point.preventMateIn=n;break;}
+      }
+    }
+    return content;
+  }
   // A preview contains only selection metadata. Never cache an answer or review state.
-  private readonly previews=new Map<string,Array<Pick<Point,"id"|"kind"|"ply"|"label"|"mateIn"|"categories"|"pattern">>>();
-  private preview(gameId:string,profile:string) {
+  private readonly previews=new Map<string,Array<Pick<Point,"id"|"kind"|"ply"|"label"|"mateIn"|"preventMateIn"|"categories"|"pattern">>>();
+  private preview(gameId:string,profile:string,checkDefences:boolean) {
     const source=this.revision(gameId);
-    const key=JSON.stringify([profile,gameId,source.revision]);
+    const key=JSON.stringify([profile,gameId,source.revision,checkDefences]);
     const saved=this.saved(gameId);
     const current=saved?.source_revision===source.revision?saved:null;
     let points=this.previews.get(key);
     if(!points){
       const content:Snapshot=current?JSON.parse(current.content_json):this.buildSnapshot(gameId).content;
+      if(checkDefences)this.markMateDefences(content,source.revision);
       points=content.points.filter(point=>point.answers.length&&point.practiceEligible!==false).map(point=>({
         id:point.id,kind:point.kind,ply:point.ply,label:point.label,
+        ...(point.preventMateIn?{preventMateIn:point.preventMateIn}:{}),
         ...(point.mateIn!==undefined?{mateIn:point.mateIn}:{}),
         ...(point.categories?{categories:point.categories}:{}),
         ...(point.pattern?{pattern:point.pattern}:{})
@@ -293,7 +321,7 @@ export class GameReplayService {
   }
   /** Only opening a decision commits new replay feedback. */
   selectAcrossGames(type:GameErrorType,source:GameSource|'all'='all',includeReviewed=false,maxMateIn=mateLimit(this.db,activeProfileId(this.db)??'')):CrossGameSelection {
-    if(!['all','blunder','mistake','inaccuracy','attacking','defending','fork','capture','mates','opening'].includes(type))throw new Error('Choose a practice type.');
+    if(!['all','blunder','mistake','inaccuracy','attacking','defending','fork','capture','mates','prevent_mate','opening'].includes(type))throw new Error('Choose a practice type.');
     if(!['all','lichess','chesscom','pgn'].includes(source))throw new Error('Choose a game source.');
     if(!Number.isInteger(maxMateIn)||maxMateIn<1||maxMateIn>4)throw new Error('Choose a mate limit from 1 to 4 moves.');
     const profileId=activeProfileId(this.db);if(!profileId)throw new Error('Choose a player first.');
@@ -306,11 +334,12 @@ export class GameReplayService {
       for(const game of games){
         const origin=gameSource(game.identity_key,game.headers_json);if(source!=='all'&&origin!==source)continue;
         if(!game.analysed){unanalysedGames++;if(type!=='opening')continue;}
-        const preview=this.preview(game.id,profileId);
+        const preview=this.preview(game.id,profileId,type==='prevent_mate');
         for(const point of preview.points){
           if(point.mateIn!==undefined&&point.mateIn>maxMateIn||!includeReviewed&&preview.reviewed.has(point.id))continue;
           const matches=type==='all'?point.kind==='engine':type==='opening'?point.kind==='opening':
             ['blunder','mistake','inaccuracy'].includes(type)?point.label===`Analysed ${type}`:
+            type==='prevent_mate'?!!point.preventMateIn&&point.preventMateIn<=maxMateIn:
             type==='fork'?point.pattern==='fork'&&point.categories?.includes('attacking'):type==='capture'?point.pattern==='material capture'&&point.categories?.includes('attacking'):point.categories?.includes(type as 'attacking'|'defending'|'mates');
           if(!matches)continue;totalMatches++;
           if(positions.length<30)positions.push({gameId:game.id,snapshotId:preview.snapshotId,checkpointId:point.id,ply:point.ply,
@@ -332,7 +361,7 @@ export class GameReplayService {
     return {analysedMoves:rows.length,totalMoves,complete:rows.length===totalMoves&&totalMoves>0,counts,firstReviewPly:first?first.ply-1:null};
   }
   private response(gameId:string,saved:Saved):GameReplayResponse {
-    const content=JSON.parse(saved.content_json) as Snapshot,state=JSON.parse(saved.state_json) as State;
+    const content=this.markMateDefences(JSON.parse(saved.content_json),saved.source_revision),state=JSON.parse(saved.state_json) as State;
     const point=this.practicePoint(content.points.find(point=>point.id===state.point),state);
     const fen=state.ply===0?content.initialFen:content.moves[state.ply-1]!.fenAfter;
     const onBoard=state.phase==="feedback"&&state.answerMove?apply(fen,state.answerMove):null;
@@ -379,7 +408,8 @@ export class GameReplayService {
           ||(filters.includes('recommended')&&filters.length>1))throw new Error('Choose Recommended or one or more practice categories.');
         const maxMateIn=input.maxMateIn??mateLimit(this.db,this.game(gameId).profile_id);
         if(!Number.isInteger(maxMateIn)||maxMateIn<1||maxMateIn>4)throw new Error('Choose a mate limit from 1 to 4 moves.');
-        if(filters.some(filter=>['attacking','defending','mates'].includes(filter))&&content.evidenceVersion!==1)throw new Error('Refresh saved feedback to enable verified tactical filters.');
+        if(filters.includes('prevent_mate'))this.markMateDefences(content,saved.source_revision);
+        if(filters.some(filter=>['attacking','defending','mates','prevent_mate'].includes(filter))&&content.evidenceVersion!==1)throw new Error('Refresh saved feedback to enable verified tactical filters.');
         const selected=selectGamePractice(content.points.map(candidate=>({...candidate,canRecall:candidate.answers.length>0})),filters,maxMateIn)
           .filter(candidate=>!input.checkpointId||candidate.id===input.checkpointId);
         if(!selected.length)throw new Error(content.analysisPending?'No saved answers match. Engine analysis has not been included in this review.':'No saved answers match these practice categories.');

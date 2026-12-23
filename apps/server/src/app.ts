@@ -1,3 +1,4 @@
+import { AnalysisSchedule } from './jobs/analysis-schedule.js';
 import {mateLimit,saveMateLimit} from './training/mate-preference.js';
 import {FocusRecognitionService,recognitionSummary} from "./training/focus-recognition.js";
 import type { RecognitionAnswer } from "../../../packages/contracts/src/api.js";
@@ -160,7 +161,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   const openingGames = new OpeningGameService(database.connection, openingPreparation);
   const gameReplay=new GameReplayService(database.connection,openingGames,openingReviews,config.acceptableToleranceCp);
   app.post('/api/v1/games/practice/selection',{schema:{body:{type:'object',additionalProperties:false,required:['type'],properties:{
-    type:{enum:['all','blunder','mistake','inaccuracy','attacking','defending','fork','capture','mates','opening']},source:{enum:['all','lichess','chesscom','pgn']},
+    type:{enum:['all','blunder','mistake','inaccuracy','attacking','defending','fork','capture','mates','prevent_mate','opening']},source:{enum:['all','lichess','chesscom','pgn']},
     includeReviewed:{type:'boolean'},maxMateIn:{type:'integer',minimum:1,maximum:4}}}}},async(request,reply)=>{
     try{const body=request.body as {type:import('../../../packages/contracts/src/api.js').GameErrorType;source?:import('../../../packages/contracts/src/api.js').GameSource|'all';includeReviewed?:boolean;maxMateIn?:number};
       return gameReplay.selectAcrossGames(body.type,body.source,body.includeReviewed,body.maxMateIn);
@@ -175,7 +176,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
       action:{enum:["latest","next","previous","jump","retry","answer","reveal","refresh","schedule","skip","key_study","next_key","practice_start","practice_next","practice_skip","practice_exit","review_point","review_status"]},ply:{type:"integer",minimum:0,maximum:10000},
       reviewed:{type:"boolean"},preferEngine:{type:"boolean"},reviewStatus:{enum:["not_started","in_progress","complete"]},
       maxMateIn:{type:"integer",minimum:1,maximum:4},
-      filters:{type:"array",minItems:1,maxItems:6,uniqueItems:true,items:{enum:["recommended","mistakes","opening","attacking","defending","mates"]}},
+      filters:{type:"array",minItems:1,maxItems:7,uniqueItems:true,items:{enum:["recommended","mistakes","opening","attacking","defending","mates","prevent_mate"]}},
       checkpointId:{type:"string",minLength:1,maxLength:200},moveUci:{type:"string",pattern:"^[a-h][1-8][a-h][1-8][qrbn]?$"}}}}},async(request,reply)=>{
     try {return gameReplay.act((request.params as {gameId:string}).gameId,request.body as import("../../../packages/contracts/src/api.js").GameReplayAction);}
     catch(error) {return reply.code(400).send({error:error instanceof Error?error.message:"Could not save game review."});}
@@ -203,7 +204,27 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   analysis.backfillCandidates();
   analysis.backfillV1();
   const worker = new JobWorker(database.connection, analysis);
-  if (config.runWorker) worker.start();
+  const schedule=new AnalysisSchedule(database.connection,gameQuality);
+  const checkSchedule=()=>{
+    try{schedule.tick();}catch(error){app.log.error(error,'Scheduled analysis check failed');}
+  };
+  const timer=config.runWorker?setInterval(checkSchedule,30000):null;
+  if(config.runWorker){checkSchedule();worker.start();}
+  app.get('/api/v1/analysis-schedule',async()=>{
+    const profile=activeProfileId(database.connection);
+    return profile?{...schedule.status(profile),available:config.runWorker}:null;
+  });
+  app.post('/api/v1/analysis-schedule',{schema:{body:{type:'object',additionalProperties:false,
+    required:['profileId','time','zone'],properties:{profileId:{type:'string'},time:{type:['string','null'],maxLength:5},zone:{type:'string',minLength:1,maxLength:80}}}}},
+    async(request,reply)=>{
+      const {profileId,time,zone}=request.body as {profileId:string;time:string|null;zone:string};
+      if(profileId!==activeProfileId(database.connection))return reply.code(409).send({error:'Player changed. Reload Profile.'});
+      if(time!==null&&!config.runWorker)return reply.code(409).send({error:'The analysis worker is disabled.'});
+      try{schedule.configure(profileId,time,zone);}
+      catch{return reply.code(400).send({error:'Choose a valid time and time zone.'});}
+      return {...schedule.status(profileId),available:config.runWorker};
+    });
+
 
   app.get("/api/v1/health", async () => {
     database.connection.prepare("SELECT 1").get();
@@ -1154,6 +1175,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   }
 
   app.addHook("onClose", async () => {
+    if(timer)clearInterval(timer);
     if (config.runWorker) await worker.close();
     else await analysis.close();
     await candidateTraining.close();

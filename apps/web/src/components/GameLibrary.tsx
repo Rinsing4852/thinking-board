@@ -20,7 +20,7 @@ export function GameLibrary({ games, selectedId, onChoose,active=true,refreshTok
     setChosen(current=>current.filter(id=>ids.has(id)));
   },[games]);
   const [reviewFilter,setReviewFilter]=useState("all");
-  const [sourceFilter,setSourceFilter]=useState<GameSource|'all'>('all'),[practising,setPractising]=useState(false);
+  const [sourceFilter,setSourceFilter]=useState<GameSource|'all'>('all'),[practising,setPractising]=useState(()=>window.location.hash==='#games?practice=mates');
   const [query, setQuery] = useState("");
   const reviewStatus=(game:Game)=>game.analysis?.reviewUpdatesAvailable?'not_started':game.reviewProgress?.status??'not_started';
   const matches = games.filter(game => `${game.white} ${game.black} ${game.result} ${game.playerColor} ${game.playedAt ?? ""} ${game.playedAt ? new Date(game.playedAt).toLocaleDateString() : ""}`

@@ -1093,7 +1093,7 @@ export interface OpeningStudyDiscoveryResponse {
 export interface GameReplayMove {
   ply:number; moveNumber:number; moverColor:Color; uci:string; san:string; fenBefore:string; fenAfter:string;
 }
-export type GamePracticeFilter = "recommended" | "mistakes" | "opening" | "attacking" | "defending" | "mates";
+export type GamePracticeFilter = "recommended" | "mistakes" | "opening" | "attacking" | "defending" | "mates" | "prevent_mate";
 export interface GamePracticeRound {
   maxMateIn?: number;
   filters: GamePracticeFilter[];
@@ -1113,6 +1113,7 @@ export interface GameReplayCheckpoint {
   categories?: Array<"attacking"|"defending"|"mates">;
   pattern?: string;
   mateIn?: number;
+  preventMateIn?: number;
   practiceEligible?: boolean;
   id:string; ply:number; kind:"opening"|"engine"|"opponent"|"gap";
   label:string; question:string; canRecall:boolean; canSchedule:boolean; keyDecision?:boolean;
@@ -1138,7 +1139,7 @@ export interface GameLibraryAnalysis {
  completedAt:string;complete:boolean;assessedMoves:number;totalMoves:number;
  counts:{inaccuracy:number;mistake:number;blunder:number};reviewUpdatesAvailable:boolean;
 }
-export type GameErrorType='all'|'blunder'|'mistake'|'inaccuracy'|'attacking'|'defending'|'fork'|'capture'|'mates'|'opening';
+export type GameErrorType='all'|'blunder'|'mistake'|'inaccuracy'|'attacking'|'defending'|'fork'|'capture'|'mates'|'prevent_mate'|'opening';
 export interface CrossGamePosition {
  gameId:string;snapshotId:string|null;checkpointId:string;ply:number;opponent:string;playerColor:Color;source:GameSource;playedAt:string|null;label:string;
 }

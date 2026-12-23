@@ -303,3 +303,23 @@ test('explains a recurring game decision, filters grades and saves the matching 
   await expect(focus).toContainText('Preventing mating threats');
   expect(await(await page.request.get('/api/v1/jobs/active')).json()).toBeNull();
 });
+
+test('saves daily analysis for one player and updates an open Progress page after analysis',async({page},info)=>{
+  const playerName='Schedule '+info.project.name;
+  const pgn=`[White "${playerName}"]\n[Black "Schedule opponent"]\n[Date "2025.01.01"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1`;
+  const {profileId}=await(await page.request.post('/api/v1/imports/pgn',{data:{playerName,pgn}})).json();
+  await page.request.post('/api/v1/profiles/'+profileId+'/activate');
+  await page.goto('/#progress');
+  await page.getByRole('link',{name:'Schedule daily analysis'}).click();
+  await page.getByLabel(/Analysis time/).fill('03:27');
+  await page.getByRole('button',{name:'Save daily analysis'}).click();
+  await expect(page.getByText('Daily analysis saved.')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel(/Analysis time/)).toHaveValue('03:27');
+  await page.getByRole('button',{name:'Turn off daily analysis'}).click();
+  await expect(page.getByText(/Schedule off/)).toBeVisible();
+  await page.goto('/#progress');
+  await expect(page.getByText(/0 of 1 saved games/)).toBeVisible();
+  await page.request.post('/api/v1/games/analysis',{data:{all:true}});
+  await expect(page.getByText(/1 of 1 saved games/)).toBeVisible({timeout:25000});
+});

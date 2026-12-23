@@ -1,3 +1,6 @@
+import { AnalysisSchedule } from './jobs/analysis-schedule.js';
+import { GameQualityService } from './analysis/game-quality-service.js';
+import { OpeningGameService } from './openings/opening-game-service.js';
 import { UciEngine } from "./analysis/uci-engine.js";
 import { V1Generator } from "./analysis/v1-generator.js";
 import fs from "node:fs";
@@ -2722,4 +2725,35 @@ describe("vertical slice", () => {
     }finally{spy.mockRestore();}
   });
 
+});
+
+it('checks the saved local time once across a repeated DST hour and feeds scheduled reports to Progress',async()=>{
+  const settings=config(true,false);
+  const app=await buildApp(settings);apps.push(app);
+  const {profileId}=(await app.inject({method:'POST',url:'/api/v1/imports/pgn',payload:{pgn:FOOLS_MATE,playerName:'Alice'}})).json();
+  await app.inject({method:'POST',url:'/api/v1/profiles/'+profileId+'/activate'});
+  const url='/api/v1/analysis-schedule';
+  const save=(time:string|null,zone='Europe/London')=>app.inject({method:'POST',url,payload:{profileId,time,zone}});
+  expect((await app.inject({method:'GET',url})).json().schedule).toBeNull();
+  expect((await save('25:00')).statusCode).toBe(400);
+  expect((await save('01:30','Invalid/Zone')).statusCode).toBe(400);
+  expect((await save('01:30')).statusCode).toBe(200);
+  const db=new BetterSqlite3(settings.databasePath);
+  try{
+    const schedule=new AnalysisSchedule(db,new GameQualityService(db,settings,new OpeningGameService(db)));
+    schedule.configure(profileId,'01:30','Europe/London',new Date('2025-10-25T19:00Z'));
+    schedule.tick(new Date('2025-10-25T20:00Z'));
+    schedule.tick(new Date('2025-10-26T00:29Z'));
+    expect(schedule.status(profileId).job).toBeNull();
+    schedule.tick(new Date('2025-10-26T00:30Z'));
+    const status=schedule.status(profileId);
+    expect(status.schedule?.queued).toBe(1);
+    await waitForCompleted(app,(status.job as {id:string}).id);
+    expect((await app.inject({method:'GET',url:'/api/v1/game-quality/progress'})).json()).toMatchObject({analyzedGames:1,recent:{games:1}});
+    schedule.tick(new Date('2025-10-26T01:30Z'));
+    expect(schedule.status(profileId).schedule?.queued).toBe(1);
+    schedule.tick(new Date('2025-10-27T02:30Z'));
+    expect(schedule.status(profileId).schedule?.queued).toBe(0);
+    expect((await save(null)).json().schedule).toBeNull();
+  }finally{db.close();}
 });

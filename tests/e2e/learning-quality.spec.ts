@@ -86,7 +86,7 @@ test('[G3_COACH_UI] [G3_UI] explains a recurring weakness, links its games and s
  await expect.poll(async()=>(await(await page.request.get(`/api/v1/jobs/${job.id}`)).json()).status,{timeout:20000}).toBe('completed');
  await page.goto('/#today');const focus=page.getByRole('region',{name:'Learning focus from your games',exact:true});
  await expect(focus).toContainText('Preventing mating threats');await expect(focus).toContainText('2 of 2 comparable');
- await expect(focus.getByRole('button',{name:'Practise this focus',exact:true})).toBeVisible();
+ await expect(focus.getByRole('button',{name:'Practise this focus',exact:true})).toBeHidden();
  await expect(focus).toContainText('What to look for:');
  await focus.getByRole('button',{name:'Save this focus',exact:true}).click();
  await expect(focus).toContainText('Saved focus');
@@ -105,8 +105,8 @@ test('[G3_COACH_UI] [G3_UI] explains a recurring weakness, links its games and s
  await expect(page.getByRole('grid',{name:'Game replay board',exact:true})).toBeVisible();
  await expect(page).toHaveURL(/checkpoint=engine%3A/);
  await expect(page.getByRole('button',{name:/2\.g4 · Analysed blunder/,exact:false})).toHaveAttribute('aria-current','step');
- await page.goto('/#today');await focus.getByText('Supporting games and evidence',{exact:true}).click();await focus.getByRole('button',{name:'Practise this focus',exact:true}).click();
- await expect(page.getByRole('button',{name:'Practise this focus',exact:true})).toBeVisible();
+ await page.goto('/#today');await focus.getByText('Supporting games and evidence',{exact:true}).click();await focus.getByText('Practise only this focus',{exact:true}).click();await focus.getByRole('button',{name:'Practise this focus',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Practise this focus',exact:true})).toBeHidden();
  const session=await(await page.request.get('/api/v1/training/session/active')).json();
  // The regular trainer owns the queue and progress; no second board is introduced.
  expect(session?.remainingCount??session?.session?.remainingCount).toBe(2);
@@ -247,4 +247,24 @@ test('selects exactly the filtered game and fits the source and review in the li
  const requested=page.waitForRequest('**/api/v1/games/analysis');
  await page.getByRole('button',{name:'Analyse selected games'}).click();
  expect((await requested).postDataJSON()).toEqual({gameIds:[games.find((g:{black:string})=>g.black==='Quality opponent 3').id],reanalyse:false});
+});
+
+test('Today links to finding and preventing checkmate in separate rounds',async({page},info)=>{
+ const playerName='Mate sides '+info.project.name;
+ const pgn=`[White "${playerName}"]\n[Black "Mate opponent"]\n[Date "2026.10.30"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1`;
+ const profile=await(await page.request.post('/api/v1/imports/pgn',{data:{playerName,pgn}})).json();
+ await page.request.post(`/api/v1/profiles/${profile.profileId}/activate`);
+ const job=await(await page.request.post('/api/v1/games/analysis',{data:{all:true}})).json();
+ await expect.poll(async()=>(await(await page.request.get(`/api/v1/jobs/${job.id}`)).json()).status,{timeout:20000}).toBe('completed');
+ await page.goto('/#today');
+ await page.getByRole('link',{name:/Practise checkmate/}).click();
+ const type=page.getByLabel('Practice type',{exact:true});
+ await expect(type).toHaveValue('mates');
+ await page.getByLabel('Maximum mate length',{exact:true}).selectOption('1');
+ await page.getByRole('button',{name:'Find practice positions'}).click();
+ await expect(page.getByText(/No eligible positions/)).toBeVisible();
+ await type.selectOption('prevent_mate');
+ await page.getByRole('button',{name:'Find practice positions'}).click();
+ await expect(page.getByText('Which move avoids allowing checkmate?')).toBeVisible();
+ await expect(page.getByText(/Position 2 of 4/)).toBeVisible();
 });

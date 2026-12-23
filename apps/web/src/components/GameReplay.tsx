@@ -6,7 +6,7 @@ import { ChessBoard } from "./ChessBoard";
 import { GamePracticeControls } from "./GamePracticeControls";
 import { GameMoveReport,useGameReport } from "./GameMoveReport";
 
-export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,focusedPractice,maxMateIn=2,lastPosition,onAdvance,onOpenFullGame,onEndRound,onTrain}:{gameId:string;refreshToken?:number;onRefreshed?:()=>void;requestedPosition?:{ply:number;requestId:number;checkpointId?:string}|null;focusedPractice?:boolean;maxMateIn?:number;lastPosition?:boolean;onAdvance?:(skipped:boolean)=>void;onOpenFullGame?:()=>void;onEndRound?:()=>void;onTrain?:(itemId:string)=>void}) {
+export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,focusedPractice,practiceType,maxMateIn=2,lastPosition,onAdvance,onOpenFullGame,onEndRound,onTrain}:{gameId:string;refreshToken?:number;onRefreshed?:()=>void;requestedPosition?:{ply:number;requestId:number;checkpointId?:string}|null;focusedPractice?:boolean;practiceType?:string;maxMateIn?:number;lastPosition?:boolean;onAdvance?:(skipped:boolean)=>void;onOpenFullGame?:()=>void;onEndRound?:()=>void;onTrain?:(itemId:string)=>void}) {
   const [data,setData]=useState<GameReplayResponse|null>(null),[busy,setBusy]=useState(false);
   const [error,setError]=useState(""),[needsReload,setNeedsReload]=useState(false);
   const [walkthrough,setWalkthrough]=useState<{line:number;step:number}|null>(null);
@@ -55,7 +55,7 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
     consumedPosition.current=requestedPosition.requestId;
     if(focusedPractice){
       const target=data.checkpoints.find(point=>point.id===requestedPosition.checkpointId);
-      act('practice_start',{filters:[target?.kind==='opening'?'opening':'mistakes'],maxMateIn,...(requestedPosition.checkpointId?{checkpointId:requestedPosition.checkpointId}:{})},true);return;
+      act('practice_start',{filters:[target?.kind==='opening'?'opening':practiceType==='prevent_mate'?'prevent_mate':practiceType==='mates'?'mates':'mistakes'],maxMateIn,...(requestedPosition.checkpointId?{checkpointId:requestedPosition.checkpointId}:{})},true);return;
     }
     act("latest",{ply:requestedPosition.ply,...(requestedPosition.checkpointId?{checkpointId:requestedPosition.checkpointId}:{})},true);
   },[requestedPosition,data,busy,needsReload]);
@@ -101,7 +101,7 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
         <div ref={board} role="region" aria-label="Game replay board and controls" tabIndex={-1}>
           {point&&data.phase==='question'&&<div className="review-prompt">
             <span className="eyebrow">{point.label}</span>
-            <h4>{point.question}</h4>
+            <h4>{practiceActive&&point.preventMateIn&&data.practice?.filters.includes('prevent_mate')?'Which move avoids allowing checkmate?':point.question}</h4>
           </div>}
           <ChessBoard fen={frame?.fen??data.displayFen} orientation={data.playerColor} lastMove={frame?.uci??data.displayMove} ariaLabel="Game replay board"
             interactive={data.phase==="question"&&!blocked&&!walkthrough} onMove={uci=>act("answer",{moveUci:uci})}/>

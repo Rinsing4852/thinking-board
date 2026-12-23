@@ -3,7 +3,7 @@ import type { GamePracticeFilter, GameReplayAction, GameReplayResponse } from ".
 import { selectGamePractice } from "../../../../packages/contracts/src/game-practice";
 
 const labels: Record<GamePracticeFilter, string> = {
-  recommended: "Recommended", mistakes: "Move improvements", opening: "Opening recall", attacking:"Attacking", defending:"Defending", mates:"Missed mates",
+  recommended: "Recommended", mistakes: "Move improvements", opening: "Opening recall", attacking:"Attacking", defending:"Defending", mates:"Find mate · attack", prevent_mate:"Prevent mate · defence",
 };
 
 export function GamePracticeControls({ data, blocked, onAction }: {
@@ -32,12 +32,12 @@ export function GamePracticeControls({ data, blocked, onAction }: {
       <div className="game-practice-filters">
         {(Object.keys(labels) as GamePracticeFilter[]).map(filter => {
           const count = selectGamePractice(data.checkpoints, [filter],maxMateIn).length;
-          return <label key={filter}><input type="checkbox" disabled={["attacking","defending","mates"].includes(filter)&&!data.tacticalEvidenceAvailable} checked={filters.includes(filter)}
+          return <label key={filter}><input type="checkbox" disabled={["attacking","defending","mates","prevent_mate"].includes(filter)&&!data.tacticalEvidenceAvailable} checked={filters.includes(filter)}
             onChange={event => toggle(filter, event.target.checked)} />{labels[filter]} <span>({count})</span></label>;
         })}
       </div>
       <label>Maximum mating length<select value={maxMateIn} onChange={event=>setMaxMateIn(Number(event.target.value))}>{[1,2,3,4].map(value=><option key={value} value={value}>Mate in {value}</option>)}</select></label>
-      <small>For this round only. Change the default in Profile.</small>
+      <small>Includes shorter mates. For defence, count the opponent’s moves after your mistake.</small>
       {!data.tacticalEvidenceAvailable&&!data.analysisPending&&<small>Refresh saved feedback to enable verified tactical filters.</small>}
     </fieldset>
     </details>

@@ -94,7 +94,7 @@ export class GameQualityService {
         earlier:()=>this.earlierCoachingGames(game,run,profileId)}):null;
     return report;
   }
-  enqueue(profileId:string,selection:{all?:boolean;gameIds?:string[];reanalyse?:boolean}) {
+  enqueue(profileId:string,selection:{all?:boolean;gameIds?:string[];reanalyse?:boolean},missingReportsOnly=false) {
     return this.db.transaction(()=>{
       const gameIds=selection.all?(this.db.prepare("SELECT id FROM games WHERE profile_id=? ORDER BY created_at,id").all(profileId) as {id:string}[]).map(g=>g.id):[...new Set(selection.gameIds??[])];
       if(!gameIds.length)throw new Error("Choose at least one game");
@@ -107,6 +107,7 @@ export class GameQualityService {
       const pending=gameIds.filter(gameId=>{
         if(active.has(gameId)){alreadyQueued++;return false;}
         const run=this.run(gameId);
+        if(missingReportsOnly&&run){alreadyAnalyzed++;return false;}
         if(!selection.reanalyse&&run&&run.rule_version===QUALITY_VERSION&&run.depth===this.config.stockfishDepth&&run.multipv===this.config.stockfishMultiPv&&run.threads===this.config.stockfishThreads&&run.hash_mb===this.config.stockfishHashMb){alreadyAnalyzed++;return false;}
         return true;
       });

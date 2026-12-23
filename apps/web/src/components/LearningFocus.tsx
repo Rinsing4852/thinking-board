@@ -11,7 +11,7 @@ function sourceLink(source:NonNullable<LearningFocusPlan['focus']>['sources'][nu
  return `#games?${params}`;
 }
 
-export function LearningFocus({initialPlan,refreshToken,gameDays,onStart,recognitionAvailable}:{initialPlan:LearningFocusPlan|undefined;refreshToken:number;gameDays:number|null;recognitionAvailable:boolean;onStart:(session:TrainingSessionResponse)=>void}){
+export function LearningFocus({completed,initialPlan,refreshToken,gameDays,onStart,recognitionAvailable}:{completed:boolean;initialPlan:LearningFocusPlan|undefined;refreshToken:number;gameDays:number|null;recognitionAvailable:boolean;onStart:(session:TrainingSessionResponse)=>void}){
  const generation=useRef(0),pending=useRef<AbortController|null>(null);
  const [plan,setPlan]=useState<LearningFocusPlan|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0),[control,setControl]=useState('');
  useEffect(()=>{const abort=new AbortController();pending.current=abort;generation.current++;setPlan(null);setError('');setBusy(false);
@@ -32,7 +32,7 @@ export function LearningFocus({initialPlan,refreshToken,gameDays,onStart,recogni
    .then(result=>{if(request===generation.current){setPlan(result);window.dispatchEvent(new Event('learning-plan-changed'));}}).catch(e=>{if(request===generation.current)setError(e.message);})
    .finally(()=>{if(request===generation.current)setBusy(false);});
  };
- return <section className="learning-focus" aria-label="Learning focus from your games"><h2>Game-learning focus</h2>
+ return <section className="learning-focus" aria-label="Learning focus from your games"><h2>{completed?'Next focus from your games':'What to practise in your games'}</h2>
  {error&&<p role="alert">{error} <button onClick={()=>{setControl('');setRetry(value=>value+1);}}>Retry learning focus</button></p>}
  {!plan&&!error&&<p role="status">Checking recurring patterns…</p>}
  {plan&&<>{plan.focus?<>{plan.personalPlan&&<p>Saved focus · {new Date(plan.personalPlan.chosenAt).toLocaleDateString()}</p>}<h3>{plan.focus.title}{plan.focus.provisional?' · provisional':''}</h3><p>{plan.focus.reason}</p>
@@ -43,7 +43,10 @@ export function LearningFocus({initialPlan,refreshToken,gameDays,onStart,recogni
  {plan.focus.lesson&&<p><strong>What to look for:</strong> {plan.focus.lesson.warning}</p>}
  <div className="workflow-actions">
  {plan.focus.sources[0]&&<a href={sourceLink(plan.focus.sources[0])}>Study an example</a>}
-  <button className="secondary" disabled={busy||!plan.focus.dueCount} onClick={()=>{const request=generation.current;setBusy(true);void post<TrainingSessionResponse>('/api/v1/practice/focus/start',{profileId:plan.profileId,focusId:plan.focus!.id,gameDays:plan.gameDays,...plan.timeControl?{timeControl:plan.timeControl}:{}},pending.current?.signal).then(result=>{if(request===generation.current)onStart(result);}).catch(e=>{if(request===generation.current)setError(e.message);}).finally(()=>{if(request===generation.current)setBusy(false);});}}>{busy?'Starting…':'Practise this focus'}</button>
+  {recognitionAvailable&&!!plan.focus.dueCount&&<details className="focus-only">
+    <summary>{completed?'Optional extra practice':'Practise only this focus'}</summary>
+    <p>{completed?'Your daily plan stays complete.':'This counts towards your daily game practice.'}</p>
+    <button className="secondary" disabled={busy||!plan.focus.dueCount} onClick={()=>{const request=generation.current;setBusy(true);void post<TrainingSessionResponse>('/api/v1/practice/focus/start',{profileId:plan.profileId,focusId:plan.focus!.id,gameDays:plan.gameDays,...plan.timeControl?{timeControl:plan.timeControl}:{}},pending.current?.signal).then(result=>{if(request===generation.current)onStart(result);}).catch(e=>{if(request===generation.current)setError(e.message);}).finally(()=>{if(request===generation.current)setBusy(false);});}}>{busy?'Starting…':'Practise this focus'}</button></details>}
  </div>
  {!plan.focus.dueCount&&plan.focus.nextDueAt&&<p>Next review: {new Date(plan.focus.nextDueAt).toLocaleString()}.</p>}
  {recognitionAvailable&&plan.personalPlan?.evidenceStatus==='current'&&<RecognitionCheck key={plan.personalPlan.id} planId={plan.personalPlan.id}

@@ -125,6 +125,8 @@ test('keeps one primary daily start while optional focus and manual controls rem
  await expect(plan).toContainText('Habit to practise:');
  expect((await start.boundingBox())!.y).toBe(before!.y);
  const focusStart=page.getByRole('button',{name:'Practise this focus',exact:true});
+ await expect(focusStart).toBeHidden();
+ await plan.getByText('Practise only this focus',{exact:true}).click();
  await expect(focusStart).toHaveCount(1);await expect(focusStart).toBeVisible();await expect(focusStart).toHaveClass('secondary');
  await expect(plan.getByRole('button',{name:'Start daily practice',exact:true})).toHaveCount(1);
  await expect(page.getByRole('combobox',{name:'Practice games',exact:true})).toBeHidden();

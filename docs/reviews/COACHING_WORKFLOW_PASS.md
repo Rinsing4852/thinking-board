@@ -44,3 +44,16 @@ Use the saved plan’s first study date. Aim for 20 eligible games on each side 
 Compare mistakes plus blunders per 100 own moves, blunders separately and games with the focus pattern divided by games checked. Review the first-error checkpoints alongside game length and clean games. Use accuracy as supporting context. Separately inspect first unaided recognition on unfamiliar positions, missed threats, false alarms on quiet boards and delayed recall after 24 hours. If only repeated-position performance improves, revisit the example mix before increasing difficulty. These checks cannot establish a causal effect of training.
 
 For rollback, restore matching server and web builds together. No learner data needs to be removed. Keep the existing database and backups, including older reviews, preferences and training history.
+
+## Today and checkmate practice purpose check
+
+- **LR02 and LR10** — The learner could see a completed daily plan alongside another start button. Keep one primary daily action, show the game focus as guidance, and label additional rounds after completion as optional. Refresh the plan when starting from the focus. Check that the learner can identify which round is active and resume it.
+- **LR04, LR05 and LR06** — The existing missed-mate filter covered attack, while general defence mixed different threats. Reuse game replay and its answers. Offer finding mate or preventing it before the mistake. For defence require a saved non-mating engine alternative and verify the opponent’s forced reply against legal moves. Use the same one-to-four move limit for either side. The short search budget can exclude complex examples.
+- **LR11** — Keep the profile default, allow round overrides and derive defensive labels locally without replacing saved analysis or scheduling new analysis. The extra verification costs CPU on replay and defence selection. Preserve the existing history and review links.
+- **Decision and evidence** — Keep these changes within the current practice workflow. Test with a game ending in 2...Qh4# where White must retry move two, exclude it from White’s attacking round, and check length limits and Today navigation. Judge learning separately by tracking missed and allowed short mates in later comparable games.
+
+## Scheduled analysis purpose check
+
+**LR09, LR10, LR11 and LR12.** The learner wants current game evidence without requesting a batch each day. Treat saving a daily time as an explicit standing request for that profile’s imported games without complete reports. Default to off. Use the existing local Stockfish queue, saved reports and Progress comparisons. The schedule does not fetch games, replace complete reports, change practice history or combine unlike cohorts.
+
+A first batch can consume substantial CPU. The server checks the saved local time every 30 seconds and can catch up later the same day. Turning it off prevents future batches and leaves existing work alone. Check persistence, duplicate prevention, daylight-saving time, report coverage and refresh with Progress open. Monitor report coverage and analysis failures separately from changes in serious errors per 100 comparable moves. Keep this opt-in workflow only if it reduces missing reports without requiring routine reanalysis.

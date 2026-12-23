@@ -23,6 +23,10 @@ it('[G2_MATE] verifies both colours, alternatives, 1–4 limits and rejects long
  for(let limit=1;limit<=4;limit++){
   const points=[1,2,3,4,17].map((mateIn,i)=>({id:String(i),ply:i,kind:'engine' as const,canRecall:true,categories:['mates'] as ['mates'],mateIn}));
   expect(selectGamePractice(points,['mates'],limit).length).toBe(limit);
+  const defences=points.map(({mateIn,ply,id,kind,canRecall})=>({preventMateIn:mateIn,ply,id,kind,canRecall}));
+  expect(selectGamePractice(defences,['prevent_mate'],limit)).toHaveLength(limit);
+  expect(selectGamePractice(defences,['mates'],limit)).toHaveLength(0);
+  expect(selectGamePractice(points,['prevent_mate'],limit)).toHaveLength(0);
  }
  expect(verifiedMatingAnswers(white,[{uci:'f7g7',mate:17,pv:'[]'}],'white')).toEqual({});
 });

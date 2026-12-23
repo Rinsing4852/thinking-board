@@ -193,7 +193,11 @@ it("shows legal defensive replies to the game move only after the answer is reve
   f.db.prepare("INSERT INTO position_analyses(id,run_id,position_id,mate_in_white,depth) VALUES ('after','analysis-1',?,-1,14)").run(after);
   f.db.prepare("INSERT INTO engine_lines(id,position_analysis_id,rank,move_uci,move_san,mate_in_white,pv_uci_json,pv_san_json) VALUES ('mate','after',1,'d8h4','Qh4#',-1,'[\"d8h4\"]','[\"Qh4#\"]')").run();
   let state=f.replay.get(f.gameId);const point=state.checkpoints.find(point=>point.kind==='engine')!;
-  state=act(f.replay,state,'jump',{ply:point.ply,checkpointId:point.id});expect(state.feedback).toBeNull();
+  expect(point.preventMateIn).toBe(1);
+  expect(f.replay.selectAcrossGames('prevent_mate','all',false,1).positions).toHaveLength(1);
+  expect(f.replay.selectAcrossGames('mates').positions).toHaveLength(0);
+  state=act(f.replay,state,'practice_start',{filters:['prevent_mate'],maxMateIn:1});
+  expect(state.activeCheckpointId).toBe(point.id);expect(state.currentPly).toBe(2);expect(state.feedback).toBeNull();
   state=act(f.replay,state,'reveal');const lines=state.feedback!.teachingLines!;
   expect(lines[0]!.steps.map(step=>step.san)).toEqual(['g3','d5']);
   expect(lines[1]!.steps.map(step=>step.san)).toEqual(['g4','Qh4#']);

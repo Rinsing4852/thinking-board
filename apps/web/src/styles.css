@@ -1399,3 +1399,7 @@ footer a {color:var(--lime);text-underline-offset:.2em}
 @media(min-width:851px) {
  .game-replay-layout {grid-template-columns:minmax(0,min(48%,540px,60vh)) minmax(0,1fr)}
 }
+
+.mate-practice-link {display:inline-block;color:var(--lime);padding:.75rem 0;text-underline-offset:.2em}
+.learning-focus .focus-only {margin:0}
+.focus-only summary {color:var(--ink-soft)}
