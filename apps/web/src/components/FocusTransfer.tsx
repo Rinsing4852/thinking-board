@@ -16,6 +16,7 @@ export function FocusTransfer({data,embedded=false}:{data:Transfer|null|undefine
    <tr><th>All mistakes + blunders per 100 own moves</th><td>{data.before.errorsPer100Moves??'Not enough data'}</td><td>{data.after.errorsPer100Moves??'Not enough data'}</td></tr>
    <tr><th>All blunders</th><td>{data.before.games?data.before.blunders:'—'}</td><td>{data.after.games?data.after.blunders:'—'}</td></tr>
   </tbody></table></div>
+  {!!data.uncheckedGames&&<p>{data.uncheckedGames} games excluded pending mate verification.</p>}
   <p>{small?'Small sample: this is a starting point, not an improvement claim. ':''}These observations do not show that practice caused a change. An unflagged game may still contain an undetected example; only supported patterns within the current evidence window are counted.</p>
   <p>{data.comparableGames!==undefined&&`${data.comparableGames} fully assessed games in this evidence window. `}{data.incompleteGames} games excluded for incomplete analysis or grading; {data.timingExcludedGames} study-day games excluded because their time is unknown. Ratings and opponent strength can change: before — {ratings(data.before)} Later — {ratings(data.after)}</p>
   {(data.source==='pgn')&&<p>The original playing platform is unknown in this group; ratings may not be comparable.</p>}

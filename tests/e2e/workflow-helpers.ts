@@ -10,10 +10,6 @@ export async function revealControl(control: Locator): Promise<void> {
   }
 }
 
-export async function openGameReport(page: Page): Promise<void> {
-  const disclosure = page.locator('.game-report-disclosure');
-  await expect(disclosure).toBeVisible();
-  if (!(await disclosure.evaluate(element => (element as HTMLDetailsElement).open))) {
-    await disclosure.locator(':scope > summary').click();
-  }
+export async function waitForGameReport(page: Page): Promise<void> {
+  await expect(page.getByRole('region', { name: 'Game move-quality report', exact: true })).toBeVisible();
 }

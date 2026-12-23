@@ -5,7 +5,7 @@ import { get, post } from "../api";
 
 interface DashboardProps {
   refreshToken: number;
-  onChooseMode: (mode: string) => void;
+  session: TrainingSessionResponse | null;
   onStartSession: (session: TrainingSessionResponse) => void;
   onProfileChanged: () => void;
   onImport: () => void;
@@ -13,7 +13,6 @@ interface DashboardProps {
   onChooseGames?:()=>void;
   gameDays: number | null;
   onGameDaysChanged: (days: number | null) => void;
-  practiceActive: boolean;
 }
 
 function progressLabel(skill: SkillMetric): string {
@@ -28,9 +27,8 @@ function progressNote(skill: SkillMetric): string {
   return skill.recentTrend;
 }
 
-export function Dashboard({ refreshToken, onChooseMode, onStartSession, onProfileChanged, onImport, onChooseGames, gameDays, onGameDaysChanged, practiceActive, compact = false }: DashboardProps) {
+export function Dashboard({ refreshToken, session, onStartSession, onProfileChanged, onImport, onChooseGames, gameDays, onGameDaysChanged, compact = false }: DashboardProps) {
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
-  const [session, setSession] = useState<TrainingSessionResponse | null>(null);
   const [error, setError] = useState("");
   const [profiles, setProfiles] = useState<Array<{ id: string; displayName: string }>>([]);
   const [activeProfile, setActiveProfile] = useState<string | null>(null);
@@ -47,8 +45,6 @@ export function Dashboard({ refreshToken, onChooseMode, onStartSession, onProfil
     }).catch((loadError: unknown) => {
       if (!controller.signal.aborted) setError(loadError instanceof Error ? loadError.message : "Could not load progress");
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    void get<TrainingSessionResponse | null>("/api/v1/training/session/active", controller.signal)
-      .then(value => { if (!controller.signal.aborted) setSession(value); }).catch(() => undefined);
     void get<{ activeProfileId: string | null; profiles: Array<{ id: string; displayName: string }> }>("/api/v1/profiles", controller.signal)
       .then((result) => { if (!controller.signal.aborted) { setProfiles(result.profiles); setActiveProfile(result.activeProfileId); } })
       .catch(() => undefined);
@@ -65,8 +61,8 @@ export function Dashboard({ refreshToken, onChooseMode, onStartSession, onProfil
     setError("");
     try {
       const result = await post<TrainingSessionResponse>("/api/v1/training/session", { size: 15, gameDays });
-      if (result.id) { setSession(result); onStartSession(result); }
-      else { setSession(null); load(); }
+      if (result.id) { onStartSession(result); }
+      else { load(); }
     } catch (sessionError) {
       setError(sessionError instanceof Error ? sessionError.message : "Could not build a session");
     } finally { setBusy(false); }
@@ -93,7 +89,7 @@ export function Dashboard({ refreshToken, onChooseMode, onStartSession, onProfil
     <section className={`dashboard-section${compact ? " dashboard-compact" : ""}`} id="progress" aria-busy={loading}>
       <div className="panel-heading">
         <div>
-          <span className="eyebrow">{compact ? "Ready to practise" : "What to train next"}</span>
+          <span className="eyebrow">{compact ? "Ready to practise" : "Practice results"}</span>
           <h2>{compact ? "Your thinking practice" : `${dashboard.profile.displayName}’s training profile`}</h2>
         </div>
         <div className="dashboard-actions">
@@ -103,27 +99,29 @@ export function Dashboard({ refreshToken, onChooseMode, onStartSession, onProfil
               setBusy(true); setError("");
               try {
                 await post<void>(`/api/v1/profiles/${profileId}/activate`);
-                setActiveProfile(profileId); setSession(null); onProfileChanged();
+                setActiveProfile(profileId); onProfileChanged();
               } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not change player"); }
               finally { setBusy(false); }
             }}>{(profiles.length ? profiles : [dashboard.profile]).map((profile) => <option key={profile.id} value={profile.id}>{profile.displayName}</option>)}</select>
           </label>
-          <label>Practice games
-            <select value={gameDays ?? "all"} disabled={busy || loading || practiceActive || Boolean(session)}
+          {compact && <label>Practice games
+            <select value={gameDays ?? "all"} disabled={busy || loading || Boolean(session)}
               onChange={event => onGameDaysChanged(event.target.value === "all" ? null : Number(event.target.value))}>
               <option value="all">All game dates</option>
               {[1, 2, 7, 30, 90].map(days => <option key={days} value={days}>Last {days} {days === 1 ? "day" : "days"}</option>)}
             </select>
-          </label>
-          <button className={compact ? "secondary" : undefined} disabled={busy || loading || (dashboard.totals.trainingItems > 0 && !session && (available === 0 || practiceActive))} onClick={() => dashboard.totals.trainingItems === 0 ? onImport() : session ? onStartSession(session) : void createSession()}>
-            {busy ? "Please wait…" : dashboard.totals.trainingItems === 0 ? "Import a game to begin" : session ? `Continue session · ${remaining} remaining` : practiceActive ? "Finish session below" : available > 0 ? `Start practice · ${Math.min(15, available)} exercises` : "Nothing due now"}
-          </button>
+          </label>}
+          {(compact || !dashboard.totals.trainingItems) && <button className="secondary" disabled={busy || loading || (dashboard.totals.trainingItems > 0 && !session && available === 0)} onClick={() => dashboard.totals.trainingItems === 0 ? onImport() : session ? onStartSession(session) : void createSession()}>
+            {busy ? "Please wait…" : dashboard.totals.trainingItems === 0 ? "Import a game to begin" : session ? `Continue session · ${remaining} remaining` : available > 0 ? `Start practice · ${Math.min(15, available)} exercises` : "Nothing due now"}
+          </button>}
         </div>
       </div>
+      {compact && <>
       <p className="panel-help" aria-live="polite">{available} exercises due now{gameDays === null ? "" : ` from games played in the last ${gameDays} ${gameDays === 1 ? "day" : "days"}`} · {dashboard.totals.trainingItems} saved in your library.</p>
       {gameDays !== null && <p className="panel-help">Undated games appear under All game dates.</p>}
-      {(practiceActive || session) && <p className="panel-help">Finish this session to change its filter.</p>}
+      {session && <p className="panel-help">Finish this session to change its filter.</p>}
       {available === 0 && <p className="panel-help">{dashboard.practice?.nextDueAt ? `Next review: ${new Date(dashboard.practice.nextDueAt).toLocaleString()}.` : "No exercises are due for this game filter. Try a wider time range."}</p>}
+      </>}
       {!compact && <>
       <div className="dashboard-totals">
         <div><strong>{dashboard.totals.games}</strong><span>games</span></div>
@@ -132,7 +130,7 @@ export function Dashboard({ refreshToken, onChooseMode, onStartSession, onProfil
         <div><strong>{dashboard.totals.attempts}</strong><span>attempts</span></div>
       </div>
       {dashboard.totals.trainingItems === 0 && <p className="panel-help">Import and analyse a game to begin.</p>}
-      <div className="dashboard-grid">
+      <div>
         <div className="panel weakness-panel">
           <span className="eyebrow">Training priorities</span>
           {dashboard.recurringProblems.length === 0 ? (
@@ -146,20 +144,6 @@ export function Dashboard({ refreshToken, onChooseMode, onStartSession, onProfil
               </div>
             </div>
           ))}
-        </div>
-        <div className="panel session-panel">
-          <span className="eyebrow">Today’s practice mix</span>
-          <h3>{session?.message ?? "A weakness-weighted session"}</h3>
-          {(session?.remainingMix ?? session?.mix ?? dashboard.recommendedSession).map((entry) => session ? (
-            <div key={entry.mode} className="session-row">
-              <span>{entry.label}</span><strong>{entry.count}</strong>
-            </div>
-          ) : (
-            <button key={entry.mode} className="session-row" onClick={() => onChooseMode(entry.mode)}>
-              <span>{entry.label}</span><strong>{entry.count}</strong>
-            </button>
-          ))}
-
         </div>
       </div>
       </>}

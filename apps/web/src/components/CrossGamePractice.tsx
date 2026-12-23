@@ -1,6 +1,6 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import type {CrossGameSelection,GameErrorType,GameSource} from '../../../../packages/contracts/src/api';
-import {post} from '../api';
+import {get,post} from '../api';
 import {GameReplay} from './GameReplay';
 
 export const sourceLabels:Record<GameSource,string>={lichess:'Lichess',chesscom:'Chess.com',pgn:'PGN'};
@@ -10,6 +10,14 @@ export function CrossGamePractice({source,onOpenGame,refreshToken=0}:{source:Gam
  const [type,setType]=useState<GameErrorType>('blunder'),[includeReviewed,setIncludeReviewed]=useState(false),[maxMateIn,setMaxMateIn]=useState(2);
  const [selection,setSelection]=useState<CrossGameSelection|null>(null),[index,setIndex]=useState(0),[completed,setCompleted]=useState(0),[skipped,setSkipped]=useState(0);
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [ready,setReady]=useState(false),[retry,setRetry]=useState(0);
+ useEffect(()=>{
+  const controller=new AbortController();
+  void get<{maxMateIn:number}>('/api/v1/practice/mate-limit',controller.signal)
+   .then(value=>{if(!controller.signal.aborted){setMaxMateIn(value.maxMateIn);setReady(true);setError('');}})
+   .catch(()=>{if(!controller.signal.aborted)setError('Could not load mate preference.');});
+  return ()=>controller.abort();
+ },[retry]);
  const entry=selection?.positions[index];
  const find=async()=>{
   if(busy)return;setBusy(true);setError('');
@@ -22,10 +30,11 @@ export function CrossGamePractice({source,onOpenGame,refreshToken=0}:{source:Gam
   <h3>Practise across your games</h3>
   {!entry&&<><p>From {source==='all'?'all game sources':sourceLabels[source]} · saved analysis only.</p>
    <div className="game-library-filters"><label>Practice type<select aria-label="Practice type" value={type} onChange={e=>setType(e.target.value as GameErrorType)}>{Object.entries(types).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
-   <label>Maximum mate length<select aria-label="Maximum mate length" value={maxMateIn} onChange={e=>setMaxMateIn(Number(e.target.value))}>{[1,2,3,4].map(n=><option key={n} value={n}>Mate in {n}</option>)}</select></label></div>
+   <label>Maximum mate length<select aria-label="Maximum mate length" disabled={!ready||busy} value={maxMateIn} onChange={e=>setMaxMateIn(Number(e.target.value))}>{[1,2,3,4].map(n=><option key={n} value={n}>Mate in {n}</option>)}</select></label></div>
    <label><input type="checkbox" checked={includeReviewed} onChange={e=>setIncludeReviewed(e.target.checked)}/> Include decisions already reviewed</label>
-   <p className="opening-coverage-note">Uses all games from this source, regardless of table filters. Answers update source-game review, not scheduled recall.</p>
-   <button disabled={busy} onClick={()=>void find()}>{busy?'Finding positions…':'Find practice positions'}</button></>}
+   <p className="opening-coverage-note">All games from this source. Mate length applies to this round. Answers update each game’s review.</p>
+   {!ready&&error&&<button onClick={()=>setRetry(n=>n+1)}>Retry preference</button>}
+   <button disabled={busy||!ready} onClick={()=>void find()}>{busy?'Finding positions…':'Find practice positions'}</button></>}
   {error&&<p role="alert">{error}</p>}
   {selection&&<p role="status">{completed} reviewed · {skipped} skipped · {selection.totalMatches} matching positions{selection.totalMatches>30?includeReviewed?' · this round contains the first 30; exclude reviewed decisions to work through remaining unreviewed positions':' · this round contains the first 30; find positions again for the remaining decisions':''}.{selection.unanalysedGames>0?` ${selection.unanalysedGames} games have no completed analysis; analyse them to find engine errors.`:''}</p>}
   {selection&&!entry&&<p role="status">{selection.positions.length?'Round finished. Progress is saved in each source game.':'No eligible positions match this selection. Try another type, include reviewed decisions, or analyse more games.'}</p>}

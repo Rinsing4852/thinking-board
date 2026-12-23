@@ -11,14 +11,18 @@ function sourceLink(source:NonNullable<LearningFocusPlan['focus']>['sources'][nu
  return `#games?${params}`;
 }
 
-export function LearningFocus({refreshToken,gameDays,onStart,recognitionAvailable}:{refreshToken:number;gameDays:number|null;recognitionAvailable:boolean;onStart:(session:TrainingSessionResponse)=>void}){
+export function LearningFocus({initialPlan,refreshToken,gameDays,onStart,recognitionAvailable}:{initialPlan:LearningFocusPlan|undefined;refreshToken:number;gameDays:number|null;recognitionAvailable:boolean;onStart:(session:TrainingSessionResponse)=>void}){
  const generation=useRef(0),pending=useRef<AbortController|null>(null);
  const [plan,setPlan]=useState<LearningFocusPlan|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0),[control,setControl]=useState('');
  useEffect(()=>{const abort=new AbortController();pending.current=abort;generation.current++;setPlan(null);setError('');setBusy(false);
+  if(initialPlan&&!control&&!retry){
+   setPlan(initialPlan);
+   return()=>{abort.abort();generation.current++;};
+  }
   const url=`/api/v1/practice/focus?${new URLSearchParams({...gameDays?{gameDays:String(gameDays)}:{},...control?{timeControl:control}:{}})}`;
   void get<LearningFocusPlan>(url,abort.signal).then(data=>{if(!abort.signal.aborted)setPlan(data);}).catch(e=>{if(!abort.signal.aborted)setError(e.message);});
   return()=>{abort.abort();generation.current++;};
- },[refreshToken,gameDays,control,retry]);
+ },[initialPlan,refreshToken,gameDays,control,retry]);
  const savePlan=(action:'choose'|'keep',suggested=false)=>{
   if(!plan?.focus)return;const request=generation.current;setBusy(true);setError('');
   const choice=suggested||action==='keep'?plan.suggestion:null;
@@ -37,8 +41,10 @@ export function LearningFocus({refreshToken,gameDays,onStart,recognitionAvailabl
  {plan.suggestion&&(plan.suggestion.kept?<details><summary>Other recommended focus</summary><p>{plan.suggestion.title} · {plan.suggestion.timeControl}</p><button disabled={busy} onClick={()=>savePlan('choose',true)}>Change focus</button></details>:<p>Suggested next focus: {plan.suggestion.title} · {plan.suggestion.timeControl}. <button disabled={busy} onClick={()=>savePlan('keep')}>Keep this focus</button> <button disabled={busy} onClick={()=>savePlan('choose',true)}>Change focus</button></p>)}
  {plan.focus.lesson&&<p className="focus-checking-habit"><strong>Habit to practise:</strong> {plan.focus.lesson.habit}</p>}
  {plan.focus.lesson&&<p><strong>What to look for:</strong> {plan.focus.lesson.warning}</p>}
- {plan.focus.sources[0]&&<p><a href={sourceLink(plan.focus.sources[0])}>Study an example</a></p>}
+ <div className="workflow-actions">
+ {plan.focus.sources[0]&&<a href={sourceLink(plan.focus.sources[0])}>Study an example</a>}
   <button className="secondary" disabled={busy||!plan.focus.dueCount} onClick={()=>{const request=generation.current;setBusy(true);void post<TrainingSessionResponse>('/api/v1/practice/focus/start',{profileId:plan.profileId,focusId:plan.focus!.id,gameDays:plan.gameDays,...plan.timeControl?{timeControl:plan.timeControl}:{}},pending.current?.signal).then(result=>{if(request===generation.current)onStart(result);}).catch(e=>{if(request===generation.current)setError(e.message);}).finally(()=>{if(request===generation.current)setBusy(false);});}}>{busy?'Starting…':'Practise this focus'}</button>
+ </div>
  {!plan.focus.dueCount&&plan.focus.nextDueAt&&<p>Next review: {new Date(plan.focus.nextDueAt).toLocaleString()}.</p>}
  {recognitionAvailable&&plan.personalPlan?.evidenceStatus==='current'&&<RecognitionCheck key={plan.personalPlan.id} planId={plan.personalPlan.id}
    onRecorded={recognition=>setPlan(current=>current?.personalPlan?.id===plan.personalPlan?.id&&current?.personalPlan?{...current,personalPlan:{...current.personalPlan,recognition}}:current)}/>}

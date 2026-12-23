@@ -1,9 +1,11 @@
 import { Chess, type Square } from "chess.js";
 import type { SqliteDatabase } from "../db/database.js";
 
-/** Same tactical answer persisting across consecutive learner turns in one game.
- * Different games, perspectives and later recurrences remain independent.
- */
+// Ignore counters only. Castling rights, side to move and en passant matter.
+export const positionKey=(fen:string)=>fen.split(' ').slice(0,4).join(' ');
+
+/** Group identical tactical tasks across games as well as consecutive chances
+ * inside a game. Keep every source item and its schedule independent. */
 export function tacticalSessionGroups(db: SqliteDatabase, itemIds: string[]): Map<string, string> {
   const groups = new Map(itemIds.map(itemId => [itemId, itemId]));
   const query = db.prepare(`SELECT ti.id,ti.game_id,ti.mode,m.ply,
@@ -19,6 +21,12 @@ export function tacticalSessionGroups(db: SqliteDatabase, itemIds: string[]): Ma
     WHERE ti.id=? AND ti.mode IN ('blunder_check','punish_blunder')`);
   type Row = {id:string;game_id:string;mode:string;ply:number;evidence:string;before_fen:string;fen:string;response:string};
   const rows = itemIds.map(itemId => query.get(itemId) as Row | undefined).filter((row):row is Row => Boolean(row)).sort((a,b)=>a.ply-b.ply);
+  const boards=new Map<string,string>();
+  const parent=new Map<string,string>();
+  function representative(id:string):string {
+    while(parent.has(id)) id=parent.get(id)!;
+    return id;
+  }
   const last = new Map<string, {ply:number;group:string}>();
   for (const row of rows) {
     try {
@@ -30,8 +38,13 @@ export function tacticalSessionGroups(db: SqliteDatabase, itemIds: string[]): Ma
       const key = JSON.stringify([row.game_id,row.mode,missed,row.response,evidence.proof.kind,target?.color,target?.type]);
       const previous = last.get(key);
       const group = previous && row.ply-previous.ply<=2 ? previous.group : row.id;
+      const task=JSON.stringify([row.mode,missed,positionKey(board.fen())]);
+      const same=boards.get(task);
+      if(same&&representative(group)!==representative(same))parent.set(representative(group),representative(same));
+      boards.set(task,group);
       groups.set(row.id,group);last.set(key,{ply:row.ply,group});
     } catch { /* Legacy or incomplete evidence keeps its own identity. */ }
   }
+  for(const [id,group] of groups)groups.set(id,representative(group));
   return groups;
 }

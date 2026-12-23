@@ -11,7 +11,7 @@ export function GamePracticeControls({ data, blocked, onAction }: {
   onAction: (action: GameReplayAction["action"], details?: Pick<GameReplayAction, "filters" | "maxMateIn">) => void;
 }) {
   const [filters, setFilters] = useState<GamePracticeFilter[]>(data.practice?.filters ?? ["recommended"]);
-  const [maxMateIn,setMaxMateIn]=useState(data.practice?.maxMateIn??data.maxMateIn??2);
+  const [maxMateIn,setMaxMateIn]=useState((data.practice?.status==='active'?data.practice.maxMateIn:undefined)??data.maxMateIn??2);
   const options = useRef<HTMLDetailsElement>(null);
   const round = data.practice, active = round?.status === "active";
   const selected = selectGamePractice(data.checkpoints, filters,maxMateIn);
@@ -24,7 +24,7 @@ export function GamePracticeControls({ data, blocked, onAction }: {
       : [...current.filter(value => value !== "recommended" && value !== filter), filter]
       : current.filter(value => value !== filter));
   };
-  return <section className="game-practice-controls" aria-label="Practise from this game">
+  return <section tabIndex={-1} className="game-practice-controls" aria-label="Practise from this game">
     <details ref={options} className="game-practice-options">
     <summary>Choose practice · {filters.length ? filters.map(filter => labels[filter]).join(" + ") : "Choose a category"}</summary>
     <fieldset disabled={blocked || active}>
@@ -37,7 +37,7 @@ export function GamePracticeControls({ data, blocked, onAction }: {
         })}
       </div>
       <label>Maximum mating length<select value={maxMateIn} onChange={event=>setMaxMateIn(Number(event.target.value))}>{[1,2,3,4].map(value=><option key={value} value={value}>Mate in {value}</option>)}</select></label>
-      <small>Counts your moves against best defence. Longer mates stay in analysis.</small>
+      <small>For this round only. Change the default in Profile.</small>
       {!data.tacticalEvidenceAvailable&&!data.analysisPending&&<small>Refresh saved feedback to enable verified tactical filters.</small>}
     </fieldset>
     </details>

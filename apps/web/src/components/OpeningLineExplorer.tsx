@@ -661,13 +661,6 @@ export function OpeningLineExplorer({
           <h2>{detail.repertoire.name}</h2>
         </div>
         <div className="opening-workspace-actions">
-          <button className="secondary" disabled={navigationBlocked} onClick={openCoverageTools}>Find repertoire gaps</button>
-          <div className="study-game-entry"><button className="secondary" disabled={navigationBlocked||line.archived} onClick={()=>setStudyOpen(true)}>Study a game from here</button><small>Replay or guess a stronger player’s moves.</small></div>
-          {detail.repertoire.editable && (
-            <button disabled={navigationBlocked} className={editing ? "active" : "secondary"} onClick={() => { setEditing((value) => !value); setPendingMove(null); }}>
-              {editing ? "Finish editing" : "Edit lines"}
-            </button>
-          )}
           <button className="secondary" disabled={navigationBlocked} onClick={onBack}>Back to repertoires</button>
           <button disabled={navigationBlocked || line.archived || line.learnerDecisionCount === 0} onClick={() => onPractice(line.id)}>
             {busy ? "Starting…" : line.practiceEnabled === false ? "Practise this line once" : "Practise this line"}
@@ -736,7 +729,7 @@ export function OpeningLineExplorer({
           <div className="candidate-banner">
             <div>
               <span>{selected.chapter.title} · {lineDisplayTitle}</span>
-              <small>{editing ? "Play a move to extend this line or create a branch." : "Follow saved moves, or choose Practise this line."} You are {detail.repertoire.learnerColor}.{selectedProgress
+              <small>You are {detail.repertoire.learnerColor}.{selectedProgress
                 ? ` ${selectedProgress.mastered}/${selectedProgress.decisions} moves secure for now.`
                 : ""}{selectedTranspositions > 0
                 ? ` ${selectedTranspositions} position${selectedTranspositions === 1 ? "" : "s"} can be reached by another move order.`
@@ -744,13 +737,12 @@ export function OpeningLineExplorer({
             </div>
             <strong>{ply === 0 ? "Starting position" : `${ply} / ${line.moveCount}`}</strong>
           </div>
-          <p className="opening-board-prompt" role="status">{pendingMove ? localBusy ? `Saving ${pendingMove.san}…` : `Unsaved move: ${pendingMove.san} — retry saving or choose another.`
-            : editing ? `${displayFen.split(" ")[1] === (detail.repertoire.learnerColor === "white" ? "w" : "b") ? "Your move — choose your prepared response." : "Their move — choose a reply to prepare for."}`
-            : "Browse this line. Use the board, move list or Next."}</p>
+          {(editing || pendingMove) && <p className="opening-board-prompt" role="status">{pendingMove ? localBusy ? `Saving ${pendingMove.san}…` : `Unsaved move: ${pendingMove.san} — retry saving or choose another.`
+            : `${displayFen.split(" ")[1] === (detail.repertoire.learnerColor === "white" ? "w" : "b") ? "Your move — choose your prepared response." : "Their move — choose a reply to prepare for."}`}</p>}
           <div className="board-toolbar opening-line-controls">
             <button className="text-button" disabled={navigationBlocked || ply === 0} onClick={() => choosePly(0)}>Start</button>
             <button className="text-button" title="Alt + Left arrow" disabled={navigationBlocked || ply === 0} onClick={() => choosePly(Math.max(0, ply - 1))}>Previous</button>
-            <span>{currentMove ? `${currentMove.role === "learner" ? "Your move" : "Opponent"}: ${currentMove.moveSan}` : "Choose a move below or step forward"}</span>
+            <span className={!editing&&!pendingMove?"opening-board-prompt":undefined} role="status">{currentMove ? `${currentMove.role === "learner" ? "Your move" : "Opponent"}: ${currentMove.moveSan}` : "Choose a move below or step forward"}</span>
             <button className="text-button" title="Alt + Right arrow" disabled={navigationBlocked || ply >= line.moveCount} onClick={() => choosePly(Math.min(line.moveCount, ply + 1))}>Next</button>
             <button className="text-button" disabled={navigationBlocked || ply >= line.moveCount} onClick={() => choosePly(line.moveCount)}>End</button>
             {editing && <button className="text-button" disabled={navigationBlocked} aria-expanded={analysisOpen} onClick={() => setAnalysisOpen(open => !open)}>
@@ -797,7 +789,15 @@ export function OpeningLineExplorer({
             <p className={status.toLowerCase().includes("could not") || status.toLowerCase().includes("not legal") ? "error" : "status"}>{status}</p>
             {lastMutation && <button className="text-button" disabled={localBusy} onClick={() => void undoLastSave()}>Undo last save</button>}
           </div>}
-          {!editing && !line.archived && <p className="opening-inspector-help">Follow saved moves, or choose Edit lines to add moves.</p>}
+          <div className="opening-workspace-actions line-tools" role="group" aria-label="Study and edit this line">
+          <button className="secondary" disabled={navigationBlocked} onClick={openCoverageTools}>Find repertoire gaps</button>
+          <button className="secondary" disabled={navigationBlocked||line.archived} onClick={()=>setStudyOpen(true)}>Study a game from here</button>
+          {detail.repertoire.editable && (
+            <button disabled={navigationBlocked} className={editing ? "active" : "secondary"} onClick={() => { setEditing((value) => !value); setPendingMove(null); }}>
+              {editing ? "Finish editing" : "Edit lines"}
+            </button>
+          )}
+          </div>
         </div>
 
         <button className="secondary opening-notes-toggle" aria-expanded={notesOpen || editing || Boolean(pendingMove)} aria-controls="opening-move-inspector"

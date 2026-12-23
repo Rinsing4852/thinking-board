@@ -81,7 +81,9 @@ describe("saved game replay and local recall",()=>{
     analysis(f,2,[["e7e5","e5",-100,null],["c7c5","c5",-75,null],["d7d5","d5",100,null]]);
     new CandidateGenerator(f.db).generateForGame(f.gameId);
     let state=f.replay.get(f.gameId);const point=state.checkpoints.find(point=>point.kind==="engine")!;
-    state=act(f.replay,state,"jump",{ply:point.ply,checkpointId:point.id});
+    expect(state.checkpoints.some(opening=>opening.ply===point.ply&&opening.kind==='opening')).toBe(true);
+    state=act(f.replay,state,"latest",{ply:point.ply,preferEngine:true});
+    expect(state.activeCheckpointId).toBe(point.id);
     state=act(f.replay,state,"answer",{moveUci:"b8c6"});expect(state.feedback?.outcome).toBe("unverified");expect(state.feedback?.answers).toHaveLength(0);
     state=act(f.replay,state,"answer",{moveUci:"c7c5"});expect(state.feedback?.answers.map(move=>move.uci)).toEqual(["e7e5","c7c5"]);
     const count=f.db.prepare("SELECT COUNT(*) FROM training_items").pluck().get();
@@ -372,7 +374,8 @@ it('selects errors across sources and saves review credit only to the exact sour
  expect(state.reviewProgress).toMatchObject({status:'in_progress',reviewedCount:1});
  expect(state.checkpoints.find(point=>point.id===target.checkpointId)).toMatchObject({reviewed:true,recalled:false});
  expect(state.checkpoints.find(point=>point.kind==='opening')?.reviewed).toBe(false);
- expect(f.replay.summaries().get(secondId)?.reviewedCount).toBe(0);
+ expect(f.replay.summaries().has(secondId)).toBe(false);
+ expect(f.db.prepare('SELECT COUNT(*) FROM game_review_snapshots WHERE game_id=?').pluck().get(secondId)).toBe(0);
  expect(f.replay.selectAcrossGames('blunder').positions.map(point=>point.gameId)).toEqual([secondId]);
  expect(f.replay.selectAcrossGames('blunder','all',true).positions).toHaveLength(2);
  expect(f.db.prepare('SELECT COUNT(*) FROM training_attempts').pluck().get()).toBe(0);
@@ -389,7 +392,9 @@ it('isolates cross-game practice by profile and retains older attempts when curr
  analysis(f,3,[['b1c3','Nc3',20,null]],'new');
  const queue=f.replay.selectAcrossGames('mistake');
  expect(queue.positions).toHaveLength(1);expect(queue.positions[0]?.ply).toBe(2);
- expect(queue.positions[0]?.snapshotId).not.toBe(old);
+ expect(queue.positions[0]?.snapshotId).toBeNull();
+ expect(f.replay.get(f.gameId)).toMatchObject({snapshotId:old,phase:'feedback',updatesAvailable:true});
+ expect(f.db.prepare('SELECT COUNT(*) FROM game_review_snapshots').pluck().get()).toBe(1);
  expect(f.db.prepare('SELECT COUNT(*) FROM game_review_local_attempts WHERE snapshot_id=?').pluck().get(old)).toBe(1);
  expect(f.db.prepare('SELECT 1 FROM game_review_snapshots WHERE id=?').get(old)).toBeTruthy();
  f.db.prepare("INSERT INTO player_profiles(id,display_name,created_at) VALUES ('other','Other','2026-11-01')").run();setActiveProfile(f.db,'other');

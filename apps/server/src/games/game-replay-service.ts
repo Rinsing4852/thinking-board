@@ -10,6 +10,8 @@ import type { GameOpeningConnection,GameReplayAction,GameReplayCheckpoint,GameRe
 import {betterContinuationLabel,opponentContinuationLabel} from "../../../../packages/contracts/src/tactical-lessons.js";
 import { GAME_PRACTICE_FILTERS, selectGamePractice } from "../../../../packages/contracts/src/game-practice.js";
 import type { SqliteDatabase } from "../db/database.js";
+import { conciseExplanation } from '../../../../packages/contracts/src/tactical-lessons.js';
+import { mateLimit } from '../training/mate-preference.js';
 import { activeProfileId } from "../training/profile.js";
 import { id,now } from "../lib/ids.js";
 import { openingPositionKey } from "../openings/opening-content.js";
@@ -46,7 +48,7 @@ export class GameReplayService {
       FROM game_review_replays replay JOIN game_review_snapshots snapshot ON snapshot.id=replay.snapshot_id
       WHERE replay.game_id=? AND replay.profile_id=?`).get(gameId,game.profile_id) as Saved|undefined;
   }
-  private makeSnapshot(gameId:string) {
+  private buildSnapshot(gameId:string) {
     const game=this.game(gameId),source=this.revision(gameId);
     const rows=this.db.prepare(`SELECT m.id,m.ply,m.move_number AS moveNumber,m.mover_color AS moverColor,m.uci,m.san,
       before.fen AS fenBefore,after.fen AS fenAfter,m.from_position_id AS positionId
@@ -118,7 +120,7 @@ export class GameReplayService {
         points.push({id:`engine:${move.id}`,ply:move.ply-1,kind:"engine",label:!mistake.meaningful&&evidence.mateIn!==undefined?"Missed mating opportunity":`Analysed ${mistake.classification}`,
           ...evidence,...(matingAnswers?{matingAnswers}:{}),
           question:evidence.categories.includes("mates")?"Find the first move of a forced mate. You can study the continuation after answering.":answers.length?"Find an improvement for your side before seeing the stored analysis.":"This move was flagged by analysis, but a legal answer is not available yet.",
-          answers,teachingLines,prioritySeverity:mistake.meaningful?(mistake.classification==='blunder'?3:2):evidence.mateIn!==undefined?2:1,priorityLoss:mistake.comparison_loss,explanation:(tactical?`${tactical} `:"")+`The stored engine analysis flagged ${move.san} as ${mistake.classification}. Answers shown are legal stored candidates within ${(this.tolerance/100).toFixed(2)} pawns of the best stored evaluation for your side when measured in pawns. Mate outcomes are compared separately. Unlisted moves have not been graded.`,
+          answers,teachingLines,prioritySeverity:mistake.meaningful?(mistake.classification==='blunder'?3:2):evidence.mateIn!==undefined?2:1,priorityLoss:mistake.comparison_loss,explanation:(tactical?`${conciseExplanation(tactical)} `:"")+`The stored engine analysis flagged ${move.san} as ${mistake.classification}. Answers shown are legal stored candidates within ${(this.tolerance/100).toFixed(2)} pawns of the best stored evaluation for your side when measured in pawns. Mate outcomes are compared separately. Unlisted moves have not been graded.`,
           sourceMoveId:move.id,canSchedule:(Boolean(mistake.meaningful)||evidence.mateIn!==undefined)&&answers.length>0});
       }
     }
@@ -139,7 +141,11 @@ export class GameReplayService {
       if(keyCount>=3)break;point.keyDecision=true;keyCount++;
     }
     const content:Snapshot={playerColor:game.player_color,initialFen:game.initial_fen,moves:rows.map(({id:_,positionId:__,...move})=>move),points,analysisPending:!source.run,evidenceVersion:1};
-    const snapshot=id(),created=now(),state=initial(0,points.find(point=>point.ply===0));
+    return {game,source,content};
+  }
+  private makeSnapshot(gameId:string) {
+    const {game,source,content}=this.buildSnapshot(gameId);
+    const snapshot=id(),created=now(),state=initial(0,content.points.find(point=>point.ply===0));
     this.db.prepare("INSERT INTO game_review_snapshots(id,game_id,profile_id,source_revision,content_json,created_at) VALUES(?,?,?,?,?,?)").run(snapshot,gameId,game.profile_id,source.revision,JSON.stringify(content),created);
     this.db.prepare(`INSERT INTO game_review_replays(game_id,profile_id,snapshot_id,state_json,updated_at) VALUES(?,?,?,?,?)
       ON CONFLICT(game_id) DO UPDATE SET snapshot_id=excluded.snapshot_id,state_json=excluded.state_json,version=game_review_replays.version+1,updated_at=excluded.updated_at`).run(gameId,game.profile_id,snapshot,JSON.stringify(state),created);
@@ -248,8 +254,45 @@ export class GameReplayService {
     return new Map(rows.map(row=>[row.game_id,{completedAt:row.completed_at,complete:row.total>0&&row.assessed===row.total,
       assessedMoves:row.assessed,totalMoves:row.total,counts:{inaccuracy:row.inaccuracies,mistake:row.mistakes,blunder:row.blunders},reviewUpdatesAvailable:Boolean(row.pending)}]));
   }
-  /** Explicit practice selection reuses saved review decisions and their event history. */
-  selectAcrossGames(type:GameErrorType,source:GameSource|'all'='all',includeReviewed=false,maxMateIn=2):CrossGameSelection {
+  // A preview contains only selection metadata. Never cache an answer or review state.
+  private readonly previews=new Map<string,Array<Pick<Point,"id"|"kind"|"ply"|"label"|"mateIn"|"categories"|"pattern">>>();
+  private preview(gameId:string,profile:string) {
+    const source=this.revision(gameId);
+    const key=JSON.stringify([profile,gameId,source.revision]);
+    const saved=this.saved(gameId);
+    const current=saved?.source_revision===source.revision?saved:null;
+    let points=this.previews.get(key);
+    if(!points){
+      const content:Snapshot=current?JSON.parse(current.content_json):this.buildSnapshot(gameId).content;
+      points=content.points.filter(point=>point.answers.length&&point.practiceEligible!==false).map(point=>({
+        id:point.id,kind:point.kind,ply:point.ply,label:point.label,
+        ...(point.mateIn!==undefined?{mateIn:point.mateIn}:{}),
+        ...(point.categories?{categories:point.categories}:{}),
+        ...(point.pattern?{pattern:point.pattern}:{})
+      }));
+      if(this.previews.size>=2048)this.previews.delete(this.previews.keys().next().value!);
+      this.previews.set(key,points);
+    }
+    const reviewed=new Set<string>();
+    if(current){
+      const attempts=this.db.prepare("SELECT checkpoint_id,result FROM game_review_local_attempts WHERE snapshot_id=? ORDER BY rowid")
+        .all(current.snapshot_id) as Array<{checkpoint_id:string;result:string}>;
+      for(const id of gameReviewProgress(points.map(point=>point.id),attempts).reviewedIds)reviewed.add(id);
+    }else if(source.run){
+      // A Today attempt can await attachment while an older replay is still open.
+      const pending=this.db.prepare(`SELECT c.attempt_id FROM training_game_review_context c
+        JOIN training_attempts ta ON ta.id=c.attempt_id JOIN training_items ti ON ti.id=ta.item_id
+        WHERE c.snapshot_id IS NULL AND c.analysis_run_id=? AND ti.game_id=? AND ti.profile_id=? AND ta.answered_at IS NOT NULL`)
+        .all(source.run,gameId,profile) as Array<{attempt_id:string}>;
+      for(const row of pending){
+        const attempt=completedTrainingReview(this.db,row.attempt_id);
+        if(attempt)reviewed.add(`engine:${attempt.source_move_id}`);
+      }
+    }
+    return {points,reviewed,snapshotId:current?.snapshot_id??null};
+  }
+  /** Only opening a decision commits new replay feedback. */
+  selectAcrossGames(type:GameErrorType,source:GameSource|'all'='all',includeReviewed=false,maxMateIn=mateLimit(this.db,activeProfileId(this.db)??'')):CrossGameSelection {
     if(!['all','blunder','mistake','inaccuracy','attacking','defending','fork','capture','mates','opening'].includes(type))throw new Error('Choose a practice type.');
     if(!['all','lichess','chesscom','pgn'].includes(source))throw new Error('Choose a game source.');
     if(!Number.isInteger(maxMateIn)||maxMateIn<1||maxMateIn>4)throw new Error('Choose a mate limit from 1 to 4 moves.');
@@ -263,17 +306,14 @@ export class GameReplayService {
       for(const game of games){
         const origin=gameSource(game.identity_key,game.headers_json);if(source!=='all'&&origin!==source)continue;
         if(!game.analysed){unanalysedGames++;if(type!=='opening')continue;}
-        let saved=this.saved(game.id);
-        // This explicit action requests current feedback; previous snapshots and attempts remain stored.
-        if(!saved||saved.source_revision!==this.revision(game.id).revision){this.makeSnapshot(game.id);saved=this.saved(game.id)!;}
-        const state=this.response(game.id,saved);
-        for(const point of state.checkpoints){
-          if(!point.canRecall||point.practiceEligible===false||point.mateIn!==undefined&&point.mateIn>maxMateIn||!includeReviewed&&point.reviewed)continue;
+        const preview=this.preview(game.id,profileId);
+        for(const point of preview.points){
+          if(point.mateIn!==undefined&&point.mateIn>maxMateIn||!includeReviewed&&preview.reviewed.has(point.id))continue;
           const matches=type==='all'?point.kind==='engine':type==='opening'?point.kind==='opening':
             ['blunder','mistake','inaccuracy'].includes(type)?point.label===`Analysed ${type}`:
             type==='fork'?point.pattern==='fork'&&point.categories?.includes('attacking'):type==='capture'?point.pattern==='material capture'&&point.categories?.includes('attacking'):point.categories?.includes(type as 'attacking'|'defending'|'mates');
           if(!matches)continue;totalMatches++;
-          if(positions.length<30)positions.push({gameId:game.id,snapshotId:saved.snapshot_id,checkpointId:point.id,ply:point.ply,
+          if(positions.length<30)positions.push({gameId:game.id,snapshotId:preview.snapshotId,checkpointId:point.id,ply:point.ply,
             opponent:game.player_color==='white'?game.black_name:game.white_name,playerColor:game.player_color,source:origin,playedAt:game.played_at,label:point.label});
         }
       }
@@ -305,7 +345,7 @@ export class GameReplayService {
         recalled:attempts.some(attempt=>attempt.checkpoint_id===point.id&&attempt.result==="recalled")})),
       keyStudyComplete:state.keyStudyComplete??false,...(state.practice?{practice:state.practice}:{}),currentPly:state.ply,activeCheckpointId:state.point,phase:state.phase,displayFen:onBoard?.fen??fen,
       displayMove:onBoard?state.answerMove:state.ply?content.moves[state.ply-1]!.uci:null,
-      tacticalEvidenceAvailable:content.evidenceVersion===1,maxMateIn:Number(this.db.prepare("SELECT value FROM app_state WHERE key=?").pluck().get(`practice_mate:${this.game(gameId).profile_id}`)??2),
+      tacticalEvidenceAvailable:content.evidenceVersion===1,maxMateIn:mateLimit(this.db,this.game(gameId).profile_id),
       analysisPending:content.analysisPending,updatesAvailable:this.revision(gameId).revision!==saved.source_revision,
       feedback:state.message||state.phase==="feedback"?{message:state.message,outcome:state.outcome,answers:state.phase==="feedback"?point?.answers??[]:[],explanation:state.phase==="feedback"?(point?.answerNotes?.[state.answerMove??""]??point?.explanation??""):"",...(state.phase==="feedback"&&point?.teachingLines?{teachingLines:point.teachingLines}:{})}:null};
   }
@@ -314,9 +354,9 @@ export class GameReplayService {
       const saved=this.saved(gameId);if(!saved||saved.snapshot_id!==input.snapshotId||saved.version!==input.version)throw new Error("This game review changed in another tab. Reload the saved review before continuing.");
       const content=JSON.parse(saved.content_json) as Snapshot;let state=JSON.parse(saved.state_json) as State;
       const point=this.practicePoint(content.points.find(point=>point.id===state.point),state);
-      const at=(ply:number,pointId?:string)=>{
+      const at=(ply:number,pointId?:string,preferEngine=false)=>{
         if(!Number.isSafeInteger(ply)||ply<0||ply>content.moves.length)throw new Error("Choose a position inside this game.");
-        const selected=pointId?content.points.find(point=>point.id===pointId&&point.ply===ply):content.points.find(point=>point.ply===ply);
+        const selected=pointId?content.points.find(point=>point.id===pointId&&point.ply===ply):content.points.find(point=>point.ply===ply&&(!preferEngine||point.kind==='engine'));
         if(pointId&&!selected)throw new Error("This decision is not in the saved game review.");return {...initial(ply,selected),keyStudyComplete:state.keyStudyComplete??false,...(state.keyStudySeen?{keyStudySeen:state.keyStudySeen}:{})};
       };
       if(state.practice?.status==='active'&&['next','previous','jump','skip','key_study','next_key'].includes(input.action))
@@ -337,12 +377,11 @@ export class GameReplayService {
         const filters=input.filters;
         if(!filters?.length||filters.some(filter=>!GAME_PRACTICE_FILTERS.includes(filter))||new Set(filters).size!==filters.length
           ||(filters.includes('recommended')&&filters.length>1))throw new Error('Choose Recommended or one or more practice categories.');
-        const maxMateIn=input.maxMateIn??2;
+        const maxMateIn=input.maxMateIn??mateLimit(this.db,this.game(gameId).profile_id);
         if(!Number.isInteger(maxMateIn)||maxMateIn<1||maxMateIn>4)throw new Error('Choose a mate limit from 1 to 4 moves.');
         if(filters.some(filter=>['attacking','defending','mates'].includes(filter))&&content.evidenceVersion!==1)throw new Error('Refresh saved feedback to enable verified tactical filters.');
         const selected=selectGamePractice(content.points.map(candidate=>({...candidate,canRecall:candidate.answers.length>0})),filters,maxMateIn)
           .filter(candidate=>!input.checkpointId||candidate.id===input.checkpointId);
-        this.db.prepare("INSERT INTO app_state(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(`practice_mate:${this.game(gameId).profile_id}`,String(maxMateIn));
         if(!selected.length)throw new Error(content.analysisPending?'No saved answers match. Engine analysis has not been included in this review.':'No saved answers match these practice categories.');
         state={...at(selected[0]!.ply,selected[0]!.id),practice:{filters,maxMateIn,checkpointIds:selected.map(candidate=>candidate.id),reviewedIds:[],skippedIds:[],status:'active'}};
       } else if(input.action==='practice_next'||input.action==='practice_skip') {
@@ -374,7 +413,7 @@ export class GameReplayService {
       } else if(input.action==="latest") {
         if(this.revision(gameId).revision!==saved.source_revision)this.makeSnapshot(gameId);
         const latest=this.saved(gameId)!;
-        return this.act(gameId,{snapshotId:latest.snapshot_id,version:latest.version,action:"jump",ply:input.ply??0,...(input.checkpointId?{checkpointId:input.checkpointId}:{})});
+        return this.act(gameId,{snapshotId:latest.snapshot_id,version:latest.version,action:"jump",ply:input.ply??0,preferEngine:input.preferEngine??false,...(input.checkpointId?{checkpointId:input.checkpointId}:{})});
       }
       else if(input.action==="refresh") {this.makeSnapshot(gameId);return this.get(gameId);}
       else if(input.action==="skip")state=at(Math.min(content.moves.length,state.ply+1));
@@ -382,7 +421,7 @@ export class GameReplayService {
         if(state.phase==="question")throw new Error("Try a move or show the answer before continuing.");
         state=at(Math.min(content.moves.length,state.ply+1));
       } else if(input.action==="previous")state=at(Math.max(0,state.ply-1));
-      else if(input.action==="jump")state=at(input.ply??-1,input.checkpointId);
+      else if(input.action==="jump")state=at(input.ply??-1,input.checkpointId,input.preferEngine);
       else if(input.action==="retry") {if(!point?.answers.length)throw new Error("There is no saved answer at this decision.");state={...initial(point.ply,point),...(state.practice?.status==='active'?{practice:state.practice}:{})};}
       else if(input.action==="answer"||input.action==="reveal") {
         if(!point?.answers.length||state.phase!=="question")throw new Error("Open a recall decision first.");

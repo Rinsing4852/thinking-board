@@ -425,7 +425,7 @@ export class AnalysisService {
     const action = top.categories.includes('capture') ? `capture immediately with ${top.move_san}`
       : top.categories.includes('check') ? `play the forcing check ${top.move_san}` : `create the immediate threat ${top.move_san}`;
     const explanation = (opportunity ? `Before ${move.san}, you could ${action}. This was a missed winning opportunity.`
-      : `After ${move.san}, the opponent can ${action}. Check every piece left available to capture, including pieces that were already attacked.`)
+      : `After ${move.san}, the opponent can ${action}.`)
       + ` ${reason} Engine example: ${continuation}.`;
     const evidence = JSON.stringify({detector:'tactical-punishment-v4',exerciseKind,centipawnLoss:moveLoss,proof:top.proof});
     this.db.transaction(()=>{

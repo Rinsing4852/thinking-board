@@ -134,3 +134,20 @@ test('keeps one primary daily start while optional focus and manual controls rem
  await page.screenshot({path:info.outputPath('one-daily-start.png'),fullPage:true});
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
+
+test('first use offers game import without starting analysis or loading two daily plans',async({page})=>{
+ let plans=0, sessions=0;
+ await page.route('**/api/v1/practice/daily',route=>{
+   plans++;
+   return route.fulfill({json:{id:null,profileId:'new',date:'2026-11-12',gameDays:null,status:'empty',next:'build',
+     openingCount:0,thinkingCount:0,openingDone:true,thinkingDone:true,message:'No games.'}});
+ });
+ await page.route('**/api/v1/training/session/active',route=>{sessions++;return route.fulfill({body:'null',contentType:'application/json'});});
+ let requests=0;
+ page.on('request',r=>{if(r.url().endsWith('/games/analysis')&&r.method()==='POST')requests++;});
+ await page.goto('/#today');
+ await expect(page.getByRole('button',{name:'Set up player accounts'})).toBeVisible();
+ await page.getByRole('button',{name:'Add your first game'}).click();
+ await expect(page.getByRole('heading',{name:'Paste a game (PGN)',exact:true})).toBeVisible();
+ expect([plans,sessions,requests]).toEqual([1,1,0]);
+});

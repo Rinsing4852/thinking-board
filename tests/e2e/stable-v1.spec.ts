@@ -513,8 +513,19 @@ test.describe.serial("stable V1 browser journey", () => {
     await page.getByRole("button", { includeHidden: true, name: "3 · Blunder check" }).click();
     await page.getByRole("button", { name: "Play my move on the board" }).click();
     await expect(page.getByRole("heading", { name: "Before making this move, what can the opponent do immediately?" })).toBeVisible();
+    let reveals=0;
+    await page.route("**/training/attempts/*/reveal",async route=>{
+      reveals++;
+      if(reveals===1)return route.abort();
+      if(reveals===2){expect((await route.fetch()).ok()).toBe(true);return route.abort();}
+      return route.continue();
+    });
     await page.getByRole("button", { name: "Show answer" }).click();
-    await expect(page.getByRole("heading", { name: "This was the danger to find" })).toBeVisible();
+    for(let i=0;i<2;i++){
+      await expect(page.getByText(/Could not confirm the answer/)).toBeVisible();
+      await page.getByRole('button',{name:'Retry show answer'}).click();
+    }
+    await expect(page.getByText("Answer shown",{exact:true})).toBeVisible();
     await page.locator(".trainer-layout").screenshot({ path: testInfo.outputPath("blunder-check-feedback.png") });
 
     await revealControl(page.getByRole("button", { includeHidden: true, name: "4 · Punish" }));

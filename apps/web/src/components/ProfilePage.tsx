@@ -2,12 +2,13 @@ import {useEffect,useRef,useState} from 'react';
 import type {ChessComConnectionResponse,LichessConnectionResponse} from '../../../../packages/contracts/src/api';
 import {get,post} from '../api';
 
-type Profiles={activeProfileId:string|null;profiles:Array<{id:string;displayName:string}>};
+type Profiles={maxMateIn:number;activeProfileId:string|null;profiles:Array<{id:string;displayName:string}>};
 type Connections={lichess:LichessConnectionResponse;chesscom:ChessComConnectionResponse};
 
 export function ProfilePage({onProfileChanged,onAccountsChanged,onImport}:{onProfileChanged:()=>void;onAccountsChanged:()=>void;onImport:()=>void}){
  const [profiles,setProfiles]=useState<Profiles|null>(null),[connections,setConnections]=useState<Connections|null>(null);
  const [names,setNames]=useState({lichess:'',chesscom:''}),[error,setError]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(0);
+ const [mate,setMate]=useState(2);
  const request=useRef<AbortController|null>(null),generation=useRef(0);
  useEffect(()=>{
   const controller=new AbortController();request.current=controller;const version=++generation.current;
@@ -16,7 +17,7 @@ export function ProfilePage({onProfileChanged,onAccountsChanged,onImport}:{onPro
    .then(async([lichess,chesscom])=>{
     const players=await get<Profiles>('/api/v1/profiles',controller.signal);
     if(controller.signal.aborted||version!==generation.current)return;
-    setProfiles(players);setConnections({lichess,chesscom});setNames({lichess:lichess.username??'',chesscom:chesscom.username??''});
+    setProfiles(players);setMate(players.maxMateIn??2);setConnections({lichess,chesscom});setNames({lichess:lichess.username??'',chesscom:chesscom.username??''});
    }).catch(problem=>{if(!controller.signal.aborted)setError(problem.message);});
   return()=>{controller.abort();generation.current++;};
  },[retry]);
@@ -55,6 +56,23 @@ export function ProfilePage({onProfileChanged,onAccountsChanged,onImport}:{onPro
     </section>;
    })}</div>
    <button className="secondary" onClick={onImport}>Import games from linked accounts</button>
+   <section className="panel mate-default">
+     <h2>Mate training</h2>
+     <label>Default maximum mate length
+       <select value={mate} disabled={busy} onChange={event=>setMate(Number(event.target.value))}>
+         {[1,2,3,4].map(n=><option key={n} value={n}>Mate in {n}</option>)}
+       </select>
+     </label>
+     <p>Counts your moves against best defence. Shorter mates are included. You can override this for one round.</p>
+     <button disabled={busy||!profiles.activeProfileId||mate===profiles.maxMateIn} onClick={async()=>{
+       const version=generation.current;setBusy(true);setError('');setStatus('');
+       try{
+         await post('/api/v1/practice/mate-limit',{profileId:profiles.activeProfileId,maxMateIn:mate},request.current?.signal);
+         if(version===generation.current){setProfiles({...profiles,maxMateIn:mate});setStatus('Mate training preference saved.');onAccountsChanged();}
+       }catch(problem){if(version===generation.current)setError(problem instanceof Error?problem.message:'Could not save mate length.');}
+       finally{if(version===generation.current)setBusy(false);}
+     }}>Save mate length</button>
+   </section>
   </>}
   {status&&<p role="status">{status}</p>}
  </section>;

@@ -6,6 +6,20 @@ export type SavedLine={uci:string;mate:number|null;pv:string};
 export type TacticalEvidence={categories:Array<'attacking'|'defending'|'mates'>;pattern:string;mateIn?:number;practiceEligible?:boolean};
 const play=(board:Chess,uci:string)=>board.move({from:uci.slice(0,2),to:uci.slice(2,4),...(uci.length===5?{promotion:uci[4]!}:{})});
 const mateCache=new Map<string,boolean>();
+// Share completed proofs across reads. Unknown results are scoped to one request,
+// so later reads can make progress beyond the initial work limit.
+export function boundedMateVerifier(searches:number,budget=1000) {
+ const attempted=new Map<string,boolean|null>();
+ return (fen:string,root:string,distance:number):boolean|null=>{
+  const key=fen+' '+root+' '+distance;
+  if(mateCache.has(key))return mateCache.get(key)!;
+  if(attempted.has(key))return attempted.get(key)!;
+  if(distance>1){if(searches<=0)return null;searches--;}
+  const result=forcedMate(fen,root,distance,budget);
+  attempted.set(key,result);
+  return result;
+ };
+}
 /** Exact bounded AND/OR search: unknown is never accepted as a forced mate. */
 export function forcedMate(fen:string,root:string,maxMoves:number,budget=12000):boolean|null {
  if(!Number.isInteger(maxMoves)||maxMoves<1||maxMoves>4||budget<=0)return null;

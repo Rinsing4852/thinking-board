@@ -1,4 +1,4 @@
-import {Chess} from 'chess.js';
+import {Chess,type Square} from 'chess.js';
 import type {GameReviewTeachingLine} from './api.js';
 
 export const betterContinuationLabel = 'A better continuation';
@@ -47,7 +47,8 @@ export function tacticalExample(fen:string, defending:boolean, lines:GameReviewT
    const [played,reply] = punishment ?? [];
    if (!played || !reply) return null;
    const alternative = better?.[0] ? ` Compare ${better[0].san} from the original position.` : '';
-   return `After ${played.san}, your opponent had ${describeMove(played.fen,reply.uci)}.${alternative}`;
+   const warning=openedCheck(fen,played.fen,reply.uci);
+   return `After ${played.san}, your opponent had ${describeMove(played.fen,reply.uci)}.${warning?' '+warning:''}${alternative}`;
   }
   const [first,reply,followUp] = better ?? [];
   if (!first) return null;
@@ -58,4 +59,46 @@ export function tacticalExample(fen:string, defending:boolean, lines:GameReviewT
  } catch {
   return null;
  }
+}
+
+/** Only credit the played move with opening the checking line if it vacated a square on it. */
+export function openedCheck(before:string,after:string,reply:string):string|null {
+ try {
+  const old=new Chess(before), board=new Chess(after);
+  const move=board.move({from:reply.slice(0,2),to:reply.slice(2,4),...(reply[4]?{promotion:reply[4]}:{})});
+  if(!board.inCheck()||!['b','r','q'].includes(move.piece))return null;
+  const king=board.board().flat().find(piece=>piece?.type==='k'&&piece.color===board.turn());
+  if(!king||!board.attackers(king.square,move.color).includes(move.to))return null;
+  const dx=Math.sign(king.square.charCodeAt(0)-move.to.charCodeAt(0));
+  const dy=Math.sign(Number(king.square[1])-Number(move.to[1]));
+  const ray:Square[]=[];
+  for(let step=1;step<8;step++){
+   const square=(String.fromCharCode(move.to.charCodeAt(0)+dx*step)+(Number(move.to[1])+dy*step)) as Square;
+   if(square===king.square)break;
+   ray.push(square);
+   const piece=old.get(square);
+   if(piece?.color===king.color&&!board.get(square))
+    return `Moving the ${pieceNames[piece.type]} from ${square} opened the ${dx&&dy?'diagonal':'line'} from ${move.to} to your king on ${king.square}.`;
+  }
+  const line=`${move.san} checks along the ${dx&&dy?'diagonal':'line'} from ${move.to} to your king on ${king.square}.`;
+  // A two-square pawn push can pass a blocking square without opening the ray itself.
+  const startRank=king.color==='w'?'2':'7';
+  const skippedRank=king.color==='w'?'3':'6';
+  const stopRank=king.color==='w'?'4':'5';
+  const skipped=ray.find(square=>square[1]===skippedRank);
+  if(skipped){
+   const from=(skipped[0]+startRank) as Square,to=(skipped[0]+stopRank) as Square;
+   const pawn=old.get(from),advanced=board.get(to);
+   if(pawn?.type==='p'&&pawn.color===king.color&&!old.get(to)&&!board.get(from)
+     &&advanced?.type==='p'&&advanced.color===king.color){
+    return `${line} Your pawn moved from ${from} to ${to}, past ${skipped} on that line.`;
+   }
+  }
+  return line;
+ }catch{ /* Missing or invalid saved position. */ }
+ return null;
+}
+
+export function conciseExplanation(text:string) {
+ return text.replace(' Check every piece left available to capture, including pieces that were already attacked.', '');
 }

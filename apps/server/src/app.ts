@@ -1,3 +1,4 @@
+import {mateLimit,saveMateLimit} from './training/mate-preference.js';
 import {FocusRecognitionService,recognitionSummary} from "./training/focus-recognition.js";
 import type { RecognitionAnswer } from "../../../packages/contracts/src/api.js";
 import {LearningFocusService} from "./training/learning-focus-service.js";
@@ -123,9 +124,11 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
       const profile=requiredString(body.profileId,'Player');
       const days=parseGameDays(body.gameDays),control=body.timeControl===undefined?undefined:requiredString(body.timeControl,'Time control');
       if(body.action==='keep')return learningFocus.keep(profile,requiredString(body.planId,'Plan'),days,control);
-      if(body.action!=='choose')throw new Error('Choose a valid plan action');
+      const fromGame=body.action==='choose_coached';
+      if(body.action!=='choose'&&!fromGame)throw new Error('Choose a valid plan action');
       const previous=body.planId===null||body.planId===undefined?null:requiredString(body.planId,'Plan');
-      return learningFocus.choose(profile,requiredString(body.focusId,'Focus'),days,control,previous,body.cohort===undefined?undefined:requiredString(body.cohort,'Analysis group'));
+      const cohort=fromGame||body.cohort!==undefined?requiredString(body.cohort,'Analysis group'):undefined;
+      return learningFocus.choose(profile,requiredString(body.focusId,'Focus'),days,control,previous,cohort,fromGame);
     }catch(error){return reply.code(400).send({error:error instanceof Error?error.message:'Could not save your learning plan'});}
   });
   const openingContent = new OpeningContentService(database.connection);
@@ -170,7 +173,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   app.post("/api/v1/games/:gameId/replay",{schema:{body:{type:"object",additionalProperties:false,
     required:["snapshotId","version","action"],properties:{snapshotId:{type:"string",minLength:1,maxLength:100},version:{type:"integer",minimum:0},
       action:{enum:["latest","next","previous","jump","retry","answer","reveal","refresh","schedule","skip","key_study","next_key","practice_start","practice_next","practice_skip","practice_exit","review_point","review_status"]},ply:{type:"integer",minimum:0,maximum:10000},
-      reviewed:{type:"boolean"},reviewStatus:{enum:["not_started","in_progress","complete"]},
+      reviewed:{type:"boolean"},preferEngine:{type:"boolean"},reviewStatus:{enum:["not_started","in_progress","complete"]},
       maxMateIn:{type:"integer",minimum:1,maximum:4},
       filters:{type:"array",minItems:1,maxItems:6,uniqueItems:true,items:{enum:["recommended","mistakes","opening","attacking","defending","mates"]}},
       checkpointId:{type:"string",minLength:1,maxLength:200},moveUci:{type:"string",pattern:"^[a-h][1-8][a-h][1-8][qrbn]?$"}}}}},async(request,reply)=>{
@@ -915,8 +918,22 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : "Invalid game filter" }); }
   });
 
+  app.get('/api/v1/practice/mate-limit', async () => {
+    const profileId=activeProfileId(database.connection);
+    return {profileId,maxMateIn:profileId?mateLimit(database.connection,profileId):2};
+  });
+  app.post('/api/v1/practice/mate-limit',{schema:{body:{type:'object',additionalProperties:false,
+    required:['profileId','maxMateIn'],properties:{profileId:{type:'string'},maxMateIn:{type:'integer',minimum:1,maximum:4}}}}},
+    async(request,reply)=>{
+      const {profileId,maxMateIn}=request.body as {profileId:string;maxMateIn:number};
+      if(profileId!==activeProfileId(database.connection))return reply.code(409).send({error:'Player changed. Reload Profile.'});
+      saveMateLimit(database.connection,profileId,maxMateIn);
+      return {profileId,maxMateIn};
+    });
+
   app.get("/api/v1/profiles", async () => ({
     activeProfileId: activeProfileId(database.connection),
+    maxMateIn: mateLimit(database.connection,activeProfileId(database.connection)??''),
     profiles: database.connection.prepare(`
       SELECT id, display_name AS displayName FROM player_profiles ORDER BY created_at
     `).all(),

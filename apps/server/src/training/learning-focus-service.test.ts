@@ -1,3 +1,4 @@
+import {saveMateLimit} from './mate-preference.js';
 import {AttemptLifecycle} from './attempt-lifecycle.js';
 import {TrainingService} from './training-service.js';
 import {DailyPracticeService} from "./daily-practice-service.js";
@@ -18,7 +19,7 @@ afterEach(async()=>{await analysis?.close();await training?.close();db?.close();
 async function fixture(filename=':memory:'){
  db=new Database(filename,path.resolve('migrations'));const sql=db.connection,imports=new ImportService(sql);
  const text=(opponent:string,date:string,clock='600+0')=>`[White "Focus learner"]\n[Black "${opponent}"]\n[UTCDate "${date}"]\n[UTCTime "12:00:00"]\n[TimeControl "${clock}"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1`;
- const saved=imports.import(text('One','2026.10.30')+'\n\n'+text('Two','2026.10.31'),'Focus learner');setActiveProfile(sql,saved.profileId!);
+ const saved=imports.import(text('One','2026.10.30')+'\n\n'+text('Two','2026.10.31').replace('1. f3','1. f4'),'Focus learner');setActiveProfile(sql,saved.profileId!);
  analysis=new AnalysisService(sql,{...loadConfig(),stockfishBinary:path.resolve('tests/fake-stockfish.mjs')});
  const games=(sql.prepare('SELECT id FROM games').pluck().all() as string[]);await analysis.analyzeGames(games,()=>{});
  training=new V1TrainingService(sql);return {sql,imports,profile:saved.profileId!,games,service:new LearningFocusService(sql,training),text};
@@ -278,4 +279,45 @@ it('never silently substitutes broad practice when a saved focus loses its suppo
  expect(daily.get()).toMatchObject({status:'active',thinkingCount:2});
  expect(f.sql.prepare('SELECT COUNT(*) FROM training_sessions').pluck().get()).toBe(0);
  expect(f.service.get().personalPlan!.evidenceStatus).toBe('superseded');
+});
+
+it('counts every verified mate but offers each distinct board only once and recovers a lost reveal',async()=>{
+ const f=await fixture();
+ const extra=Array.from({length:10},(_,i)=>f.text('Same position '+i,'2026.10.29')).join('\n\n');
+ f.imports.import(extra,'Focus learner');
+ const ids=f.sql.prepare('SELECT id FROM games WHERE black_name LIKE ?').pluck().all('Same position%') as string[];
+ await analysis!.analyzeGames(ids,()=>{});
+ const plan=f.service.get();
+ expect(plan.focus?.reason).toContain('12 of 12 comparable');
+ expect(plan.focus?.dueCount).toBe(2);
+ const round=f.service.start(f.profile,plan.focus!.id);
+ expect(round.items).toHaveLength(2);
+ const item=round.items[0]!.itemId;
+ const attempt=new AttemptLifecycle(f.sql).start(item,round.id!);
+ const answers=new TrainingService(f.sql),result=answers.reveal(attempt.attemptId);
+ expect(result.revealed).toBe(true);
+ expect(result.lesson?.warning).toContain('diagonal from h4 to your king on e1');
+ expect(result.lesson?.warning).toContain('from g2 to g4, past g3');
+ expect(result.explanation).not.toContain('left available');
+ expect(answers.reveal(attempt.attemptId)).toEqual(result);
+ expect(f.sql.prepare('SELECT SUM(attempts) FROM review_states').pluck().get()).toBe(1);
+ expect(f.service.get().focus!.transfer!.before.flaggedGames).toBe(12);
+},30000);
+
+it('filters new manual tactical selections and due counts without changing stored schedules',async()=>{
+ const f=await fixture(),manual=new TrainingService(f.sql);
+ const before=f.sql.prepare('SELECT * FROM review_states ORDER BY item_id').all();
+ const available=training!.dashboard().practice!.available;
+ for(const table of ['blunder_check_items','punish_blunder_items']){
+   f.sql.prepare(`UPDATE ${table} SET evidence_json=json_set(evidence_json,'$.proof.mateIn',3)`).run();
+ }
+ saveMateLimit(f.sql,f.profile,2);
+ expect(manual.next('due').kind).toBe('empty');
+ expect(training!.nextPunish('due').kind).toBe('empty');
+ expect(training!.dashboard().practice!.available).toBe(available-4);
+ saveMateLimit(f.sql,f.profile,3);
+ expect(manual.next('due').kind).not.toBe('empty');
+ expect(training!.nextPunish('due').kind).not.toBe('empty');
+ expect(training!.dashboard().practice!.available).toBe(available);
+ expect(f.sql.prepare('SELECT * FROM review_states ORDER BY item_id').all()).toEqual(before);
 });

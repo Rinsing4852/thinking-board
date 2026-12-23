@@ -1,4 +1,4 @@
-import { openGameReport } from "./workflow-helpers";
+import { waitForGameReport } from "./workflow-helpers";
 import { expect,test } from "@playwright/test";
 import { APP_VERSION } from "../../packages/contracts/src/version";
 test.use({baseURL:"http://127.0.0.1:8192"});
@@ -15,7 +15,7 @@ test("requests individual and selected/all analysis, retains reports, and compar
   const games=(await(await page.request.get("/api/v1/games")).json()).games;
   expect(games).toHaveLength(2);expect(await(await page.request.get("/api/v1/jobs/active")).json()).toBeNull();
   await page.goto(`/#games?game=${games[0].id}`);
-  await openGameReport(page);
+  await waitForGameReport(page);
   const report=page.getByRole("region",{name:"Game move-quality report",exact:true});
   await expect(report).toContainText("No analysis yet");
   await report.getByRole("button",{name:"Analyse this game",exact:true}).click();
@@ -36,7 +36,7 @@ test("requests individual and selected/all analysis, retains reports, and compar
   await expect.poll(async()=>await(await page.request.get(`/api/v1/games/${games[1].id}/quality`)).json(),{timeout:20000}).not.toBeNull();
   expect((await(await page.request.get(`/api/v1/games/${games[0].id}/quality`)).json()).analyzedAt).toBe(first.analyzedAt);
   await page.goto(`/#games?game=${games[0].id}`);
-  await openGameReport(page);
+  await waitForGameReport(page);
   await expect(report.getByText("Engine accuracy",{exact:true})).toBeVisible();
   await report.locator("summary").filter({hasText:"Move grades and positions"}).click();
   // A late job-completion refresh must not close the move list beneath the learner.
@@ -57,6 +57,9 @@ test("requests individual and selected/all analysis, retains reports, and compar
   await expect(progress).toContainText("2 of 2 saved games have a move-quality report");
   await expect(progress.getByRole("combobox",{name:"Time control",exact:true})).toHaveValue("rapid");
   await expect(progress).toContainText("Your latest 2 eligible games by date played");
+  await expect(progress.locator('.game-measures')).toContainText('Inaccuracies per game');
+  await expect(progress.locator('.game-measures')).not.toContainText('Earlier');
+  await expect(page.getByRole('button',{name:/Start practice ·/})).toHaveCount(0);
   await progress.locator("summary").filter({hasText:"How far do you get"}).click();
   await expect(progress).toContainText("Blunder-free games have no artificial first-blunder number");
   await progress.screenshot({path:testInfo.outputPath("game-quality-progress.png")});
@@ -116,7 +119,7 @@ test("takes saved games from Today to requested analysis and opens the latest re
   await expect(next).toBeHidden();
   await page.getByRole('button',{name:'Review a game',exact:true}).click();
   await page.locator('.game-chip').first().click();
-  await openGameReport(page);
+  await waitForGameReport(page);
   const report=page.getByRole('region',{name:'Game move-quality report',exact:true});
   await expect(report).toContainText('No analysis yet');
   const game=(await(await page.request.get('/api/v1/games')).json()).games[0];
@@ -124,11 +127,11 @@ test("takes saved games from Today to requested analysis and opens the latest re
   const original=await(await page.request.get(replayUrl)).json();
   await page.request.post(replayUrl,{data:{snapshotId:original.snapshotId,version:original.version,action:'jump',ply:1}});
   await page.reload();
-  await openGameReport(page);
+  await waitForGameReport(page);
   await report.getByRole('button',{name:'Analyse this game',exact:true}).click();
   await expect(report.getByText('Engine accuracy',{exact:true})).toBeVisible({timeout:20000});
   expect((await(await page.request.get(replayUrl)).json()).snapshotId).toBe(original.snapshotId);
-  await report.getByRole('button',{name:'Review latest analysis',exact:true}).click();
+  await report.getByRole('button',{name:'2.g4 · Blunder',exact:true}).click();
   await expect(page.getByRole('combobox',{name:'Game position',exact:true})).toHaveValue('2');
   const current=await(await page.request.get(replayUrl)).json();
   expect(current.snapshotId).not.toBe(original.snapshotId);expect(current.analysisPending).toBe(false);
@@ -231,7 +234,7 @@ test('updates an open used replay when analysis finishes and clearly offers the 
  await expect(replay).toBeVisible();
  await replay.getByRole('combobox',{name:'Game position',exact:true}).selectOption('1');
  const before=await(await page.request.get(`/api/v1/games/${game.id}/replay`)).json();
- await openGameReport(page);
+ await waitForGameReport(page);
  const report=page.getByRole('region',{name:'Game move-quality report',exact:true});
  await report.getByRole('button',{name:'Analyse this game',exact:true}).click();
  const summary=replay.getByRole('region',{name:'Latest analysis summary',exact:true});
@@ -265,4 +268,38 @@ test('keeps progress comparisons within the chosen playing platform',async({page
  await expect(recent).toContainText('Platform opponent 1');await expect(recent).not.toContainText('Platform opponent 0');
  await expect(progress).toContainText('do not adjust for rating or opponent strength');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('explains a recurring game decision, filters grades and saves the matching learning focus', async ({page},info) => {
+  const name=`Game coach ${info.project.name}`;
+  const pgn=['600+0','60+0','600+0'].map((clock,index)=>`[White "${name}"]\n[Black "Coach opponent ${index}"]\n[Date "2026.10.${24+index}"]\n[TimeControl "${clock}"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1`).join('\n\n');
+  const saved=await(await page.request.post('/api/v1/imports/pgn',{data:{playerName:name,pgn}})).json();
+  await page.request.post(`/api/v1/profiles/${saved.profileId}/activate`);
+  const games=(await(await page.request.get('/api/v1/games')).json()).games;
+  const game=games.find((row:{black:string})=>row.black==='Coach opponent 2');
+  const job=await(await page.request.post('/api/v1/games/analysis',{data:{all:true}})).json();
+  await expect.poll(async()=>(await(await page.request.get(`/api/v1/jobs/${job.id}`)).json()).status,{timeout:20000}).toBe('completed');
+  await page.goto(`/#games?game=${game.id}`);
+  const report=page.getByRole('region',{name:'Game move-quality report',exact:true});
+  const coach=report.getByRole('region',{name:'Game coach',exact:true});
+  await expect(report.getByText('Engine accuracy',{exact:true})).toBeVisible();
+  await expect(coach).toContainText('Also seen in 1 of 1 comparable earlier game');
+  await expect(coach.getByRole('link',{name:'See example vs Coach opponent 0'})).toBeVisible();
+  await report.getByRole('button',{name:/^\d+ Blunders$/}).click();
+  await expect(report.getByRole('combobox',{name:'Show moves'})).toHaveValue('blunder');
+  await expect(report.locator('.quality-move:not(.grade-blunder)')).toHaveCount(0);
+  await coach.locator('summary').click();
+  await expect(coach).toContainText('Allowed mate in 1');
+  await expect(coach).toContainText('Qh4#');
+  await coach.getByRole('button',{name:'Review 2.g4 on the board'}).click();
+  await expect(page.getByRole('grid',{name:'Game replay board',exact:true})).toHaveCount(1);
+  await expect(page.getByRole('combobox',{name:'Game position',exact:true})).toHaveValue('2');
+  await expect(coach.getByRole('button',{name:'Practise this pattern',exact:true})).toBeEnabled();
+  await coach.getByRole('button',{name:'Save as learning focus',exact:true}).click();
+  await expect(coach).toContainText('Learning focus saved.');
+  await coach.getByRole('link',{name:'View your saved focus',exact:true}).click();
+  const focus=page.getByRole('region',{name:'Learning focus from your games',exact:true});
+  await expect(focus).toContainText('Saved focus');
+  await expect(focus).toContainText('Preventing mating threats');
+  expect(await(await page.request.get('/api/v1/jobs/active')).json()).toBeNull();
 });

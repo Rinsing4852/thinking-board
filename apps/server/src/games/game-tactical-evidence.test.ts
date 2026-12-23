@@ -1,6 +1,6 @@
 import {expect,it} from 'vitest';
 import {Chess} from 'chess.js';
-import {forcedMate,tacticalEvidence,verifiedMatingAnswers} from './game-tactical-evidence.js';
+import {boundedMateVerifier,forcedMate,tacticalEvidence,verifiedMatingAnswers} from './game-tactical-evidence.js';
 import {selectGamePractice} from '../../../../packages/contracts/src/game-practice.js';
 it('[G2_PROOF] refuses neutral development and malformed proof while identifying a legal mating threat',()=>{
  const board=new Chess();board.move('e4');board.move('e5');board.move('Nf3');board.move('Nc6');const before=board.fen();board.move('Bb5');
@@ -40,4 +40,17 @@ it('does not explain an unrelated winning continuation as a fork just because tw
  const board=new Chess(fen);board.move('Kh2');
  const line={uci:'c3d5',mate:null,pv:JSON.stringify(['c3d5','h8g7','a1a8','g7g6','a8a7','g6g5'])};
  expect(tacticalEvidence(fen,board.fen(),'h1h2','white',line,undefined,true)).toMatchObject({categories:['attacking'],pattern:'material threat'});
+});
+
+it('does not confuse a budget limit with a refutation or spend it on repeated boards and direct mates',()=>{
+ const verify=boundedMateVerifier(1);
+ const board='7k/8/5K2/8/8/8/Q7/8 w - - 0 18';
+ expect(verify(board,'a2a7',2)).toBe(true);
+ expect(verify(board,'a2a7',2)).toBe(true);
+ const other=board.replace('0 18','0 19');
+ expect(verify(other,'a2a7',2)).toBeNull();
+ expect(verify('7k/5Q2/6K1/8/8/8/8/8 w - - 0 33','f7g7',1)).toBe(true);
+ expect(verify('8/8/8/8/8/6k1/5q2/7K b - - 0 33','f2g2',1)).toBe(true);
+ expect(boundedMateVerifier(1)(other,'a2a7',2)).toBe(true);
+ expect(boundedMateVerifier(0)(other,'a2a7',2)).toBe(true);
 });

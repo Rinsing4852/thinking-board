@@ -1,4 +1,4 @@
-import { GameMoveReport } from "./GameMoveReport";
+import {conciseExplanation} from '../../../../packages/contracts/src/tactical-lessons';
 import {conceptEvidenceLabel} from '../../../../packages/contracts/src/concept-evidence';
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -16,7 +16,7 @@ import { OpeningPreparationAdvice } from "./OpeningPreparationAdvice";
 import { OpeningExplanation } from "./OpeningExplanation";
 import { GameReplay } from "./GameReplay";
 import { gameRoute } from "../game-navigation";
-import { GameAnalysisRequest } from "./GameAnalysisRequest";
+import {sourceLabels} from './CrossGamePractice';
 import { GameLibrary } from "./GameLibrary";
 
 interface Concept {
@@ -95,7 +95,7 @@ function MistakeCard({ mistake, concepts, onSave, onTrain }: MistakeCardProps) {
       </div>
       <div>
         <strong>{mistake.classification}</strong>
-        <p>{mistake.explanation ?? "The move gave the opponent a meaningful opportunity."}</p>
+        <p>{mistake.explanation ? conciseExplanation(mistake.explanation) : "The move gave the opponent a meaningful opportunity."}</p>
         <p className="review-detail"><b>Result:</b> {
           mateChanged
             ? mistake.concepts.some((concept) => concept.id === "tactic.allowed_mate")
@@ -225,6 +225,7 @@ export function GameReview({ refreshToken, focusToken, onTrain, onOpeningPractic
   const [inspectMove,setInspectMove]=useState<{ply:number;requestId:number;checkpointId?:string}|null>(null);
   const [games, setGames] = useState<GameSummary[]>([]);
   const [review, setReview] = useState<Review | null>(null);
+  const selectedGame=games.find(game=>game.id===review?.game.id);
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -350,18 +351,14 @@ export function GameReview({ refreshToken, focusToken, onTrain, onOpeningPractic
         <button className="secondary" aria-pressed={view==='patterns'} onClick={()=>navigate('patterns')}>Opening patterns</button>
       </div>
       <div hidden={view!=='library'}><GameLibrary active={view==='library'} refreshToken={refreshToken} games={games} selectedId={loadingGameId ?? review?.game.id ?? null} onChoose={gameId => void loadReview(gameId)} /></div>
-      {view==='game'&&<div className="game-review-heading" id="selected-game-review"><h2>{review?`${review.game.white} – ${review.game.black}`:'Loading game…'}</h2>
-        {review&&<p>{review.game.result} · you played {review.game.playerColor}{review.game.playedAt?` · ${new Date(review.game.playedAt).toLocaleDateString()}`:''}</p>}
+      {view==='game'&&<div className="game-review-heading" id="selected-game-review"><h2>{review?`vs ${review.game.playerColor==='white'?review.game.black:review.game.white}`:'Loading game…'}</h2>
+        {review&&<p>{review.game.result} · You played {review.game.playerColor} · {sourceLabels[selectedGame?.source??'pgn']}{review.game.playedAt?` · ${new Date(review.game.playedAt).toLocaleDateString()}`:''}</p>}
       </div>}
       {loadingGameId && <p role="status">Loading the selected game…</p>}
       {view==='game' && review && (
         <div className="mistake-list">
-          {!review.game.analyzedAt&&<div className="game-analysis-compact"><GameAnalysisRequest gameId={review.game.id} hasReport={false}/></div>}
-          <GameReplay key={review.game.id} refreshToken={refreshToken} gameId={review.game.id} requestedPosition={inspectMove} onRefreshed={()=>void loadReview(review.game.id,false)} />
-
-          <details className="game-report-disclosure"><summary>Move report and accuracy</summary>
-          <GameMoveReport key={`quality-${review.game.id}`} gameId={review.game.id} refreshToken={refreshToken} onInspect={ply=>setInspectMove(current=>({ply,requestId:(current?.requestId??0)+1}))}/>
-          </details>
+          <GameReplay key={review.game.id} refreshToken={refreshToken} gameId={review.game.id} requestedPosition={inspectMove}
+            onRefreshed={()=>void loadReview(review.game.id,false)} onTrain={onTrain}/>
           <details className="game-review-details"><summary>Current review notes and practice options</summary>
           <p className="opening-coverage-note">Current notes; the board keeps its saved feedback until refreshed.</p>
           {review.opening && (

@@ -1,4 +1,4 @@
-import { openGameReport, revealControl } from "./workflow-helpers";
+import { waitForGameReport, revealControl } from "./workflow-helpers";
 import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
@@ -218,6 +218,11 @@ test("searches the whole game library and ignores an obsolete review response", 
   const held = new Promise<void>(resolve => { release = resolve; });
   let staleHandled: (() => void) | undefined;
   const handled = new Promise<void>(resolve => { staleHandled = resolve; });
+  await page.route(/\/api\/v1\/games\/ui-game-\d+\/replay$/, route => route.fulfill({json:{
+    gameId:route.request().url().split('/').at(-2),snapshotId:'ui-snapshot',version:1,playerColor:'white',
+    moves:[],checkpoints:[],currentPly:0,phase:'replay',analysisPending:true,savedAt:'2026-10-06',
+    displayFen:'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
+  }}));
   await page.route(/\/api\/v1\/games\/ui-game-\d+\/review$/, async route => {
     const id = route.request().url().split("/").at(-2);
     if (id === "ui-game-1") await held;
@@ -250,7 +255,7 @@ test("searches the whole game library and ignores an obsolete review response", 
   await page.getByRole("button", {name:"Back to games",exact:true}).click();
   await library.getByRole("button", { name: 'Opponent 2',exact:true }).click();
   await expect(library.locator(".active")).toContainText("Opponent 2");
-  await openGameReport(page);
+  await waitForGameReport(page);
   await expect(page.getByRole("region", { name:"Game move-quality report",exact:true })).toBeVisible();
   release!();
   await handled;

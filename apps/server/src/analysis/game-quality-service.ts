@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { Chess } from "chess.js";
 import {gameSource} from '../games/game-source.js';
+import { gameCoaching } from '../games/game-coaching.js';
+import { learningCohort } from '../training/learning-cohort.js';
 import type { GameQualityMove,GameQualityReport,GameQualitySide,GameQualityTrends,GameQualityWindow,GameQualitySource } from "../../../../packages/contracts/src/api.js";
 import type { SqliteDatabase } from "../db/database.js";
 import type { AppConfig } from "../config.js";
@@ -32,6 +34,8 @@ export function qualityWindow(rows:Array<{side:GameQualitySide;moves:GameQuality
   const median=(values:number[])=>{values.sort((a,b)=>a-b);return values.length?round((values[Math.floor((values.length-1)/2)]!+values[Math.floor(values.length/2)]!)/2):null;};
   return {games:rows.length,moves:moves.length,accuracy:ruleVersion==="chances-v1"?sideSummary(moves,moves,"chances-v1").accuracy:rows.some(r=>r.side.accuracy!==null)?round(rows.reduce((sum,r)=>sum+(r.side.accuracy??0),0)/rows.filter(r=>r.side.accuracy!==null).length):null,goodMovePercent:moves.length?round(100*(summary.counts.best+summary.counts.good)/moves.length):null,
     blundersPerGame:rows.length?round(summary.counts.blunder/rows.length):null,mistakesPerGame:rows.length?round(summary.counts.mistake/rows.length):null,
+    inaccuraciesPerGame:rows.length?round(summary.counts.inaccuracy/rows.length):null,
+    blundersPer100Moves:summary.moves?round(100*summary.counts.blunder/summary.moves):null,
     errorsPer100Moves:summary.errorsPer100Moves,firstMistakeMedian:median(rows.flatMap(r=>r.side.firstMistake===null?[]:[r.side.firstMistake])),
     firstBlunderMedian:median(rows.flatMap(r=>r.side.firstBlunder===null?[]:[r.side.firstBlunder])),blunderFreeGames:rows.filter(r=>r.side.counts.blunder===0).length,
     checkpoints:[10,20,30].map(move=>{const observed=rows.filter(r=>r.side.moves>=move||(r.side.firstBlunder!==null&&r.side.firstBlunder<=move));
@@ -50,6 +54,28 @@ export class GameQualityService {
       AND EXISTS(SELECT 1 FROM game_move_quality q WHERE q.run_id=ar.id)
       ORDER BY ar.completed_at DESC,ar.rowid DESC LIMIT 1`).get(gameId) as Run|undefined;
   }
+  private currentRun(gameId:string):string|undefined {
+    return this.db.prepare(`SELECT id FROM analysis_runs WHERE game_id=? AND status='completed'
+      ORDER BY completed_at DESC,rowid DESC LIMIT 1`).pluck().get(gameId) as string|undefined;
+  }
+  private earlierCoachingGames(game:Game,run:Run,profileId:string) {
+    const normalStart=new Chess().fen(),control=timeControl(game.headers_json),date=game.played_at;
+    if(!date||!Number.isFinite(Date.parse(date))||Date.parse(date)>Date.now()||game.result==='*'||game.initial_fen!==normalStart||control==='unknown')return [];
+    const source=gameSource(game.identity_key,game.headers_json),settings=cohort(run);
+    const recent=this.db.prepare(`SELECT g.* FROM games g WHERE g.profile_id=? AND g.id<>? AND g.player_color=?
+      AND g.initial_fen=? AND g.result<>'*' AND julianday(g.played_at)<julianday(?)
+      AND EXISTS(SELECT 1 FROM analysis_runs ar WHERE ar.game_id=g.id AND ar.status='completed')
+      ORDER BY g.played_at DESC,g.id LIMIT 100`).all(profileId,game.id,game.player_color,normalStart,date) as Game[];
+    const sample=[];
+    for(const previous of recent){
+      if(timeControl(previous.headers_json)!==control||gameSource(previous.identity_key,previous.headers_json)!==source)continue;
+      const analysis=this.run(previous.id);
+      if(!analysis||cohort(analysis)!==settings||analysis.id!==this.currentRun(previous.id))continue;
+      sample.push({gameId:previous.id,runId:analysis.id,opponent:previous.player_color==='white'?previous.black_name:previous.white_name});
+      if(sample.length===20)break;
+    }
+    return sample;
+  }
   report(gameId:string,profileId:string,includeOpening=true):GameQualityReport|null {
     const game=this.game(gameId,profileId),run=this.run(gameId);if(!run)return null;
     const rows=this.db.prepare(`SELECT m.ply,m.move_number AS moveNumber,m.mover_color AS color,m.san,q.grade,q.accuracy,
@@ -60,8 +86,13 @@ export class GameQualityService {
       WHERE q.run_id=? ORDER BY m.ply`).all(run.id) as Array<GameQualityMove & {reason:string|null;initialGrade:GameQualityMove["grade"]|null;verificationDepth:number|null}>;
     const moves=rows.map(({reason,initialGrade,verificationDepth,...move}):GameQualityMove=>({...move,
       verification:reason&&initialGrade&&verificationDepth!==null?{reason,initialGrade,depth:verificationDepth}:null}));
-    return {gameId,analyzedAt:run.completed_at,cohort:cohort(run),engine:run.engine_name,depth:run.depth,ruleVersion:run.rule_version,
-      playerColor:game.player_color,timeControl:timeControl(game.headers_json),moves,white:sideSummary(moves.filter(m=>m.color==="white"),moves,run.rule_version),black:sideSummary(moves.filter(m=>m.color==="black"),moves,run.rule_version),opening:includeOpening?this.openings.matchGame(gameId,profileId):null};
+    const control=timeControl(game.headers_json);
+    const report:GameQualityReport={gameId,analyzedAt:run.completed_at,cohort:cohort(run),engine:run.engine_name,depth:run.depth,ruleVersion:run.rule_version,
+      playerColor:game.player_color,timeControl:control,moves,white:sideSummary(moves.filter(m=>m.color==="white"),moves,run.rule_version),black:sideSummary(moves.filter(m=>m.color==="black"),moves,run.rule_version),opening:includeOpening?this.openings.matchGame(gameId,profileId):null};
+    if(includeOpening)report.coach=run.id===this.currentRun(gameId)
+      ?gameCoaching(this.db,{runId:run.id,profile:profileId,color:game.player_color,cohort:learningCohort(run),control,
+        earlier:()=>this.earlierCoachingGames(game,run,profileId)}):null;
+    return report;
   }
   enqueue(profileId:string,selection:{all?:boolean;gameIds?:string[];reanalyse?:boolean}) {
     return this.db.transaction(()=>{
@@ -110,7 +141,11 @@ export class GameQualityService {
       const practice=this.db.prepare(`SELECT ti.id FROM training_items ti JOIN moves m ON m.id=ti.source_move_id
         JOIN review_states rs ON rs.item_id=ti.id WHERE ti.game_id=? AND ti.profile_id=? AND ti.active=1
         AND ti.mode='blunder_check' AND m.mover_color=? ORDER BY rs.due_at,m.ply LIMIT 1`).pluck().get(game.id,profileId,game.player_color) as string|undefined;
-      return {gameId:game.id,white:game.white_name,black:game.black_name,playedAt:game.played_at!,playerColor:game.player_color,result:game.result,
+      const headers=JSON.parse(game.headers_json);
+      const rating=(value:unknown)=>Number.isFinite(Number(value))&&Number(value)>0?Number(value):null;
+      return {learnerRating:rating(game.player_color==='white'?headers.WhiteElo:headers.BlackElo),
+        opponentRating:rating(game.player_color==='white'?headers.BlackElo:headers.WhiteElo),
+        gameId:game.id,white:game.white_name,black:game.black_name,playedAt:game.played_at!,playerColor:game.player_color,result:game.result,
         accuracy:row.side.accuracy,blunders:row.side.counts.blunder,mistakes:row.side.counts.mistake,
         firstError:first?{ply:first.ply,moveNumber:first.moveNumber,san:first.san,grade:first.grade as 'mistake'|'blunder'}:null,practiceItemId:practice??null};
     });

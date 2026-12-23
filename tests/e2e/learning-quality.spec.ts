@@ -43,9 +43,19 @@ test('[G2_UI] offers verified tactical categories and retains the selected matin
  // Exercise the public analysis path, not a special UI-only flag.
  const job=await(await page.request.post('/api/v1/games/analysis',{data:{gameIds:[game.id]}})).json();
  await expect.poll(async()=>(await(await page.request.get(`/api/v1/jobs/${job.id}`)).json()).status,{timeout:20000}).toBe('completed');
+ await page.goto('/#profile');
+ const preference=page.getByLabel('Default maximum mate length');
+ for(const limit of ['1','2','4','3']){
+   await preference.selectOption(limit);
+   const saved=page.waitForResponse(r=>r.url().endsWith('/practice/mate-limit')&&r.request().method()==='POST');
+   await page.getByRole('button',{name:'Save mate length'}).click();
+   expect((await saved).ok()).toBe(true);
+ }
+ await page.reload();await expect(preference).toHaveValue('3');
  await page.goto(`/#games?game=${game.id}`);
  const controls=page.getByRole('region',{name:'Practise from this game',exact:true});await controls.locator('summary').click();
  await expect(controls.getByRole('checkbox',{name:/Defending/})).toBeEnabled();
+ await expect(controls.getByRole('combobox',{name:'Maximum mating length',exact:true})).toHaveValue('3');
  await controls.getByRole('combobox',{name:'Maximum mating length',exact:true}).selectOption('4');
  await controls.screenshot({path:info.outputPath('tactical-practice.png')});
  await controls.getByRole('checkbox',{name:/Opening recall/}).check();
@@ -53,11 +63,24 @@ test('[G2_UI] offers verified tactical categories and retains the selected matin
  await page.reload();await controls.locator('summary').click();
  await expect(controls.getByRole('combobox',{name:'Maximum mating length',exact:true})).toHaveValue('4');
  await expect(page.getByRole('region',{name:'Saved game replay',exact:true}).getByText(/Accepted in this saved review/)).toBeHidden();
+ await page.getByRole('button',{name:'Back to games',exact:true}).click();
+ await page.getByRole('button',{name:'Practise across games'}).click();
+ await expect(page.getByLabel('Maximum mate length',{exact:true})).toHaveValue('3');
+ await page.goto('/#profile');await expect(preference).toHaveValue('3');
+ const profiles=page.getByLabel('Profile player');
+ const active=await profiles.inputValue();
+ const other=await profiles.locator('option').evaluateAll((opts,id)=>opts.map(o=>(o as HTMLOptionElement).value).find(v=>v!==id),active);
+ if(other){
+   await profiles.selectOption(other);
+   await expect(profiles).toHaveValue(other);
+   await profiles.selectOption(active);
+   await expect(profiles).toHaveValue(active);await expect(preference).toHaveValue('3');
+ }
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 test('[G3_COACH_UI] [G3_UI] explains a recurring weakness, links its games and starts existing focused practice',async({page},info)=>{
  const name=`Focus ${info.project.name}`;
- const pgn=[0,1].map(i=>`[White "${name}"]\n[Black "Focus opponent ${i}"]\n[Date "2026.10.${29+i}"]\n[TimeControl "600+0"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1`).join('\n\n');
+ const pgn=[0,1].map(i=>`[White "${name}"]\n[Black "Focus opponent ${i}"]\n[Date "2026.10.${29+i}"]\n[TimeControl "600+0"]\n[Result "0-1"]\n\n1. ${i?'f4':'f3'} e5 2. g4 Qh4# 0-1`).join('\n\n');
  const saved=await(await page.request.post('/api/v1/imports/pgn',{data:{playerName:name,pgn}})).json();await page.request.post(`/api/v1/profiles/${saved.profileId}/activate`);
  const job=await(await page.request.post('/api/v1/games/analysis',{data:{all:true}})).json();
  await expect.poll(async()=>(await(await page.request.get(`/api/v1/jobs/${job.id}`)).json()).status,{timeout:20000}).toBe('completed');
@@ -101,8 +124,28 @@ test('[G3_COACH_UI] [G3_UI] explains a recurring weakness, links its games and s
  await expect(focus).toContainText('2 studied · no delayed checks yet');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await focus.screenshot({path:info.outputPath('saved-plan-complete.png')});
+ await page.getByRole('button',{name:'Progress',exact:true}).click();
+ const followup=page.getByRole('region',{name:'Saved focus in later games'});
+ await expect(followup).toContainText('Preventing mating threats');
+ await followup.getByText('Saved plan and progress',{exact:true}).click();
+ await expect(followup).toContainText('2 studied · no delayed checks yet');
+ await page.getByRole('button',{name:'Today',exact:true}).click();
+ const recognition=focus.getByText('Check recognition on new positions',{exact:true});
+ await expect(recognition).toBeVisible();
+ await page.locator('.manual-practice-options > summary').click();
+ for(const name of ['1 · What changed','2 · Candidates','3 · Blunder check','4 · Punish','5 · Quiet plan']){
+   await page.getByRole('button',{name,exact:true}).click();
+   await expect(recognition).toBeHidden();
+   await page.getByRole('button',{name:'Back to plan',exact:true}).click();
+   await expect(recognition).toBeVisible();
+ }
+ await page.getByRole('button',{name:'3 · Blunder check',exact:true}).click();
+ await page.getByRole('button',{name:'Progress',exact:true}).click();
+ await page.getByRole('button',{name:'Today',exact:true}).click();
+ await expect(recognition).toBeVisible();
+ await expect(page.locator('#trainer .training-section')).toHaveCount(0);
 
- // The actual learner has only the two identical study games here, so model
+ // The actual learner has only the two study games here, so model
  // a stocked library at the response boundary to exercise the board and controls.
  const quiet={fen:'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',side:'white'};
  const threat={fen:'rnbqkbnr/pppp1ppp/8/4p3/6P1/5P2/PPPPP2P/RNBQKBNR b KQkq - 0 2',side:'black'};
@@ -187,4 +230,21 @@ test('keeps a chosen focus until an explicit change and retains the previous pla
  await page.reload();await expect(focus).toContainText('Saved focus');
  await focus.getByText('Saved plan and progress',{exact:true}).click();await expect(focus).toContainText('Previous focuses');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('selects exactly the filtered game and fits the source and review in the library',async({page},info)=>{
+ const games=await ownGames(page,`matching ${info.project.name}`);
+ await page.goto('/#games');
+ await page.getByLabel('Find a game',{exact:true}).fill('Quality opponent 3');
+ await page.getByRole('button',{name:'Select games to analyse'}).click();
+ await page.getByRole('button',{name:'Select all 5 games'}).click();
+ await page.getByRole('button',{name:'Select matching games (1)'}).click();
+ await expect(page.locator('.game-batch-analysis')).toContainText('1 selected');
+ const library=page.locator('.game-chips');
+ expect(await library.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ await expect(library.locator('.source-cell')).toBeVisible();
+ await expect(library.locator('.review-cell span')).toBeVisible();
+ const requested=page.waitForRequest('**/api/v1/games/analysis');
+ await page.getByRole('button',{name:'Analyse selected games'}).click();
+ expect((await requested).postDataJSON()).toEqual({gameIds:[games.find((g:{black:string})=>g.black==='Quality opponent 3').id],reanalyse:false});
 });

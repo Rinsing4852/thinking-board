@@ -41,7 +41,7 @@ export class DailyPracticeService {
     const dashboard=this.thinking.dashboard(resolvedGameDays);
     const thinkingCount=activeThinking?.remainingCount ?? (learningPlan.personalPlan ? learningFocus?.dueCount??0 : learningFocus?.dueCount || Math.min(5,dashboard.practice?.available??0));
     const next=activeThinking?'thinking':openingCount?'opening':thinkingCount?'thinking':dashboard.totals.games?'games':'build';
-    return {id:null,openingKind:activeLesson?"lesson":"recall",profileId:profile,date:activity.date,gameDays:resolvedGameDays,status:openingCount||thinkingCount?'ready':'empty',next,
+    return {id:null,learningFocus:learningPlan,openingKind:activeLesson?"lesson":"recall",profileId:profile,date:activity.date,gameDays:resolvedGameDays,status:openingCount||thinkingCount?'ready':'empty',next,
       openingCount,thinkingCount,openingDone:openingCount===0,thinkingDone:thinkingCount===0,
       message:activeOpening||activeThinking||activeLesson?'Finish your saved session first; your place is kept.'
         :openingCount&&thinkingCount?learningFocus?.dueCount?`Recall your opening moves, then work on ${learningFocus.title.toLowerCase()}.`:'Recall your opening moves, then revisit decisions from your games.'

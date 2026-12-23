@@ -1,0 +1,46 @@
+# Thinking Board coaching and workflow pass
+
+[Project charter](../PROJECT_CHARTER.md) · [Game coaching](GAME_COACHING.md)
+
+The aim is to turn repeated mistakes from the learner’s own games into a short, useful practice session, then check whether the pattern returns in later games. The following decisions apply to this working tree. No deployment, new service, schema migration or change to the Stockfish grading thresholds is required.
+
+## Purpose checks
+
+| Decision and learner need | Existing capability and simplest change | Expected benefit and acceptance evidence | Cost and protection |
+| --- | --- | --- | --- |
+| 1. Correct recurring mate counts. LR01, LR04–06, LR09, LR13 | Reuse saved engine lines and the legal mate verifier. Check all direct mates. Reuse completed proofs and separately count games awaiting longer proof. | A repeated error stays visible. A fixture with 12 affected games must show 12 of 12, including the later-game baseline. A search limit must never turn an unverified game into evidence of improvement. | Bound longer searches. Exclude unresolved candidates for the affected pattern unless another verified example already establishes it. A hard position can remain unresolved. |
+| 2. Keep mate difficulty predictable. LR06, LR11 | Reuse the per-player setting. Save the default in Profile and allow a temporary override in a game or cross-game round. Apply it to new tactical selections, coaching and recognition. | The learner can practise shorter mates and increase difficulty over time. Exercise values 1 through 4, reload an active round, switch players and check manual due counts. | Existing rounds retain their own selection. Changes to the default leave stored assessments, exercises and schedules intact. |
+| 3. Allow safe exits and recover lost reveals. LR02, LR08, LR10–11 | Reset manual practice on exit. Reuse the stored Blunder check attempt and its feedback to recover a failed Show answer request. | Recognition becomes reachable again after all five manual modes. A failed request before saving and a lost response after saving recover one Answer shown result and one scheduled review. | Only the active player’s existing reveal can be replayed. A reveal is assisted study. Scheduled sessions remain resumable. |
+| 4. Give each position a purpose. LR01, LR03, LR05, LR08, LR13 | Group the same board and task across games, retain the grouping of consecutive missed opportunities and use the existing lesson helpers to show the checking line. | Twelve games containing two distinct threat positions yield two focus questions. A non-capturing mate demonstrates the checking line. The queen capture missed three times has one lesson and three individual grades. | Keep source attempts independent. Position identity retains side to move, castling rights and en passant. Describe verifiable chess events without assigning a psychological cause. |
+| 5. Put the decision beside the board. LR02, LR07, LR10, LR13 | Use one replay board. Put the prompt above it, offer a direct key-decision jump and move practice setup and secondary detail out of the way. | At 320, 390 and 1366 pixels, one action brings the full board and prompt into view. Check hidden answers, keyboard movement, promotion, touch, navigation and saved replay state. | Keep the existing replay actions, saved answers and opening recall separate from engine grading. Mobile WebKit is an emulator. |
+| 6. Find and select the intended games. LR10–12 | Keep the desktop table and reflow each phone row into two lines. Separate Select matching games from the explicitly labelled whole-library action. | Opponent, source, date, result, colour and review state fit without horizontal scrolling. A one-match search replaces the whole-library selection with one requested game ID. | No automatic analysis. Searches and selections do not grant review credit. Reanalysis remains opt-in. |
+| 7. Separate Today from Progress. LR02, LR08–10, LR12–13 | Use the existing plan, transfer, recognition and quality reports. Today leads with one daily start. Progress leads with serious errors and blunders per 100 own moves, accuracy and grade rates, then saved-focus follow-up. | Show one baseline when there is no earlier sample, allow inspection of dates and ratings, and keep delayed recall separate. Switching players must replace the visible results and ignore late responses. | Overall samples include both colours with the counts shown. The focus follow-up holds colour and source fixed. Separate platform, time-control group and analysis settings. Ratings are descriptive. Unknown time controls and small samples limit interpretation. |
+| 8. Simplify setup and openings. LR02, LR07, LR10–12 | Route a first visit to existing import or account setup. Group study, coverage and edit actions below the saved-line board and retain navigation and branch editing. | The first game can be added without starting analysis. Inspect a coverage reply and return without losing the branch. Opening setup fits a 320-pixel screen. | Keep optional study and saved work available. No forced account or new import mechanism. |
+| 9. Reduce repeated work and protect replays. LR05, LR09–11 | Reuse active-session and daily-plan data, load opening practice on demand and separate previewing matching decisions from saving a new replay. | One daily read and one active-session read on the measured Today load. Search returns up to 30 results and an exact match count without creating or replacing review snapshots. | Only selection metadata is held in the bounded preview cache, keyed by profile, game and source revision. Read reviewed status afresh. Opening matching may populate its existing cache. Cold searches still scan the library. |
+
+## Verification and limits
+
+- TypeScript checks, production build and 510 unit tests passed. The release entry script and opening-practice chunk were built together.
+- Stockfish 18 passed 23 tactical and learning checks, 9 thinking-exercise checks and 15 reliability checks on disposable data. All eight positive and six negative tactical fixtures were classified as expected. This small set cannot estimate precision on the learner’s game library.
+- The final Playwright run passed 251 of 252 cases in desktop Chromium and mobile WebKit. Both earlier failures involving profile changes and opening coverage passed. The remaining WebKit daily-goal test timed out after saving a hinted move. The trace shows a 940.8-second gap. The same test passed in three independent fresh runs without a code or timeout change. The cause of the gap is unconfirmed.
+
+- The desktop and mobile review used disposable profiles. In the repeated-position sample, Today previously reported 8 of 12. The revised run reported 12 of 12. The latest game linked to 11 earlier examples. Older saved sessions retain their original queues.
+- The reviewed game’s board began 382 pixels down at 390 pixels wide and 331 pixels down at desktop width. After Review key decision the board occupied pixels 196–537 of a 664-pixel viewport on mobile, 197–472 of 640 at 320 pixels wide, and 160–670 of 850 on desktop. A physical iPhone and the installed Unraid build were outside this check.
+- The production entry script fell from approximately 601 kB to 442 kB before compression. Opening practice now loads separately. This measures the initial download, not overall application size.
+- On a local, in-memory SQLite library, each synthetic short game began with 1.f3 against a saved 1.e4 repertoire. The measurements below time the first and second opening-practice searches in a fresh library, excluding import. They are individual observations. They do not predict performance on long, engine-analysed games or on Unraid.
+
+| Games | Before, first / repeat (ms) | Revised, first / repeat (ms) | Review snapshots created, before / revised |
+| ---: | ---: | ---: | ---: |
+| 50 | 24 / 3 | 45 / 2 | 50 / 0 |
+| 500 | 223 / 39 | 215 / 26 | 500 / 0 |
+| 2,000 | 857 / 161 | 840 / 100 | 2,000 / 0 |
+
+The reliable change is preservation of the learner’s place. First-search timings varied. A faster cold search has not been established.
+
+## Learning check after use
+
+Use the saved plan’s first study date. Aim for 20 eligible games on each side with the same player, platform, colour, time-control group, analysis settings and grading method. Inspect the dates, rated ranges, opponent strength, excluded games and coverage before interpreting a difference. Keep an unknown platform or time control separate. Report raw counts when a sample is small.
+
+Compare mistakes plus blunders per 100 own moves, blunders separately and games with the focus pattern divided by games checked. Review the first-error checkpoints alongside game length and clean games. Use accuracy as supporting context. Separately inspect first unaided recognition on unfamiliar positions, missed threats, false alarms on quiet boards and delayed recall after 24 hours. If only repeated-position performance improves, revisit the example mix before increasing difficulty. These checks cannot establish a causal effect of training.
+
+For rollback, restore matching server and web builds together. No learner data needs to be removed. Keep the existing database and backups, including older reviews, preferences and training history.

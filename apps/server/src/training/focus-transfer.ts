@@ -6,7 +6,7 @@ export type TransferGame={id:string;run_id:string;played_at:string;player_color:
 export type StudyAnchor={gameId:string;practisedAt:string};
 
 /** Descriptive, bounded follow-up of one observed pattern; never an attribution of causality. */
-export function focusTransfer(db:SqliteDatabase,games:TransferGame[],items:Array<{id:string;game_id:string}>,profile:string,study?:StudyAnchor|null):FocusTransfer|null {
+export function focusTransfer(db:SqliteDatabase,games:TransferGame[],items:Array<{id:string;game_id:string}>,profile:string,study?:StudyAnchor|null,unverified=new Set<string>()):FocusTransfer|null {
  if(study===null)return null;
  if(study===undefined){
   if(!items.length)return null;
@@ -26,8 +26,9 @@ export function focusTransfer(db:SqliteDatabase,games:TransferGame[],items:Array
  const source=gameSource(anchor.identity_key,anchor.headers_json),cutoff=Date.parse(practisedAt);
  // Do not compare colours or playing platforms. Caller has already separated engine settings and time control.
  const scoped=games.filter(game=>game.player_color===anchor.player_color&&gameSource(game.identity_key,game.headers_json)===source);
- const matching=new Set(items.map(item=>item.game_id));let incompleteGames=0,timingExcludedGames=0;
+ const matching=new Set(items.map(item=>item.game_id));let uncheckedGames=0,incompleteGames=0,timingExcludedGames=0;
  const complete=scoped.filter(game=>{
+  if(unverified.has(game.id)){uncheckedGames++;return false;}
   const headers=JSON.parse(game.headers_json);
   // A date-only export cannot establish whether a game on the study date came before or after practice.
   if(game.played_at.slice(0,10)===practisedAt.slice(0,10)&&!/^\d{2}:\d{2}:\d{2}$/.test(headers.UTCTime??'')){timingExcludedGames++;return false;}
@@ -54,5 +55,5 @@ export function focusTransfer(db:SqliteDatabase,games:TransferGame[],items:Array
  };
  const before=complete.filter(g=>Date.parse(g.played_at)<=cutoff).sort((a,b)=>b.played_at.localeCompare(a.played_at)).slice(0,20);
  const after=complete.filter(g=>Date.parse(g.played_at)>cutoff).sort((a,b)=>b.played_at.localeCompare(a.played_at)).slice(0,20);
- return {practisedAt,source,playerColor:anchor.player_color,incompleteGames,timingExcludedGames,comparableGames:complete.length,before:window(before),after:window(after)};
+ return {practisedAt,source,playerColor:anchor.player_color,uncheckedGames,incompleteGames,timingExcludedGames,comparableGames:complete.length,before:window(before),after:window(after)};
 }

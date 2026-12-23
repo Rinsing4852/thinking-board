@@ -1,4 +1,4 @@
-import { openGameReport } from "./workflow-helpers";
+import { waitForGameReport } from "./workflow-helpers";
 import { expect, test } from "@playwright/test";
 test.use({ baseURL: "http://127.0.0.1:8192" });
 
@@ -60,7 +60,7 @@ test("imports Chess.com games through the existing review and requested-analysis
   await expect(opponents.nth(5)).toHaveText('Archive opponent');
   await expect(opponents.last()).toHaveText('Undated opponent');
   await page.goto(`/#games?game=${imported[0].id}`);
-  await openGameReport(page);
+  await waitForGameReport(page);
   const report = page.getByRole("region", { name: "Game move-quality report", exact: true });
   await expect(report).toContainText("No analysis yet");
   await report.getByRole("button", { name: "Analyse this game", exact: true }).click();

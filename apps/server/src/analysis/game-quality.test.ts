@@ -33,7 +33,10 @@ describe("shared move quality",()=>{
    const safe=Array.from({length:30},(_,i)=>move("good",i+1));const early=[move("blunder",1,10)];const short=[move("good")];
    expect(sideSummary(safe)).toMatchObject({firstMistake:null,firstBlunder:null,counts:{blunder:0}});
    const window=qualityWindow([safe,early,short].map(moves=>({side:sideSummary(moves),moves})));
-   expect(window).toMatchObject({games:3,moves:32,blunderFreeGames:2,firstBlunderMedian:1,errorsPer100Moves:3.1});
+   expect(window).toMatchObject({games:3,moves:32,blunderFreeGames:2,firstBlunderMedian:1,errorsPer100Moves:3.1,blundersPer100Moves:3.1,inaccuraciesPerGame:0});
+   const moves=[move("inaccuracy"),move("inaccuracy",2)];
+   expect(qualityWindow([{side:sideSummary(moves),moves}])).toMatchObject({inaccuraciesPerGame:2,errorsPer100Moves:0});
+   expect(qualityWindow([])).toMatchObject({blundersPer100Moves:null,inaccuraciesPerGame:null});
    expect(window.checkpoints[0]).toEqual({move:10,observed:2,withoutBlunder:1,endedEarlier:1});
  });
  it("normalises loss rates by the player's moves and keeps time controls distinct",()=>{
@@ -81,7 +84,7 @@ describe("shared move quality",()=>{
    db.prepare(`INSERT INTO game_move_quality SELECT 'new-failed',move_id,rule_version,chances_before,chances_after,chance_loss,accuracy,grade,best_uci,best_san FROM game_move_quality WHERE run_id='run1'`).run();
    db.prepare(`INSERT INTO analysis_runs(id,game_id,engine_name,engine_version,depth,multipv,threads,hash_mb,analysis_version,status,started_at,completed_at) SELECT 'new-partial',game_id,engine_name,engine_version,depth,multipv,threads,hash_mb,analysis_version,'completed','2099-02-01','2099-02-01' FROM analysis_runs WHERE id='run1'`).run();
    db.prepare(`INSERT INTO game_move_quality SELECT 'new-partial',move_id,rule_version,chances_before,chances_after,chance_loss,accuracy,grade,best_uci,best_san FROM game_move_quality WHERE run_id='run1' LIMIT 1`).run();
-   expect(service.report(first,alice)?.analyzedAt).toBe(report.analyzedAt);
+   expect(service.report(first,alice)).toMatchObject({analyzedAt:report.analyzedAt,coach:null});
    db.prepare("UPDATE analysis_runs SET status='failed' WHERE id='run1'").run();expect(service.report(first,alice)).toBeNull();
  });
  it("compares the latest twenty played games with the preceding twenty rather than import order",()=>{

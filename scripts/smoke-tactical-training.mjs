@@ -15,6 +15,8 @@ import {loadConfig} from '../dist/apps/server/src/config.js';
 import {Database} from '../dist/apps/server/src/db/database.js';
 import {ImportService} from '../dist/apps/server/src/imports/import-service.js';
 import {AnalysisService} from '../dist/apps/server/src/analysis/analysis-service.js';
+import {GameQualityService} from '../dist/apps/server/src/analysis/game-quality-service.js';
+import {readFileSync} from 'node:fs';
 const config={...loadConfig(),stockfishDepth:12};
 const database=new Database(':memory:',config.migrationsDir),db=database.connection;
 const imports=new ImportService(db),analysis=new AnalysisService(db,config),results=[];
@@ -100,6 +102,22 @@ try {
     {fen:'7k/8/8/8/5K2/8/Q7/8 w - - 0 1',mate:4},
   ]){const analysed=await mateEngine.analyze(fixture.fen,16,1),line=analysed.lines[0];assert.equal(line.mateInWhite,fixture.mate);assert.equal(forcedMate(fixture.fen,line.moveUci,fixture.mate),true);results.push({name:`Real Stockfish mate in ${fixture.mate} verified against all legal defences`,passed:true});}}
   finally{await mateEngine.close();}
+  const coachConfig={...config,stockfishDepth:14};
+  const coachAnalysis=new AnalysisService(db,coachConfig);
+  try {
+    const fixture=imports.import(readFileSync(new URL('./fixtures/missed-queens.pgn',import.meta.url),'utf8'),'Opportunity learner');
+    assert.equal(fixture.imported,1);
+    const game=db.prepare('SELECT id FROM games WHERE import_batch_id=?').pluck().get(fixture.batchId);
+    await coachAnalysis.analyzeGames([game],()=>{});
+    const report=new GameQualityService(db,coachConfig,new OpeningGameService(db)).report(game,fixture.profileId);
+    assert(report?.engine.startsWith('Stockfish '));
+    const decision=report.coach?.decisions.find(decision=>decision.ply===56);
+    assert.match(decision?.cue??'',/g5 cleared g4.*d7 to h3.*Qxh3/);
+    assert.deepEqual(decision.repeatedAt,[58,60]);
+    assert.equal(report.moves.filter(move=>[56,58,60].includes(move.ply)&&move.grade==='blunder').length,3);
+    assert(report.coach.habit.practiceItemId);
+    results.push({name:'Game coaching joins three missed queen captures into one lesson while retaining the individual grades',passed:true});
+  } finally { await coachAnalysis.close(); }
  }
  // A superficially profitable queen capture must survive counterplay,
  // and agree with the engine's assessment of the complete position.

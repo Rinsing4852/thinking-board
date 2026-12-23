@@ -1,9 +1,11 @@
+import {positionKey} from './practice-diversity.js';
+import {mateLimit} from './mate-preference.js';
 import {Chess} from 'chess.js';
 import type {Color,LearningFocusPlan,RecognitionKind} from '../../../../packages/contracts/src/api.js';
 import type {SqliteDatabase} from '../db/database.js';
 import {timeControl} from '../analysis/game-quality-service.js';
 import {significantMistake,tacticalPunishment,worthwhileTacticalLine,type SavedMoveAssessment} from '../analysis/tactical-punishment.js';
-import {forcedMate,tacticalMotif} from '../games/game-tactical-evidence.js';
+import {boundedMateVerifier,tacticalMotif} from '../games/game-tactical-evidence.js';
 import {learningCohort} from './learning-cohort.js';
 
 
@@ -16,7 +18,7 @@ type Line = {uci:string;cp:number|null;mate:number|null;pv:string;depth:number};
 type Decision = SavedMoveAssessment & {
   ply:number;uci:string;before:string;after:string;from_position_id:string;to_position_id:string;
 };
-const positionKey=(fen:string)=>fen.split(' ').slice(0,4).join(' ');
+
 const standardFen=new Chess().fen();
 
 export function recognitionMove(board:Chess,uci:string) {
@@ -85,10 +87,9 @@ export function recognitionPositions(db:SqliteDatabase,profile:string,plan:Learn
     FROM position_analyses pa JOIN engine_lines el ON el.position_analysis_id=pa.id
     WHERE pa.run_id=? AND pa.position_id=? ORDER BY el.rank
   `);
-  const savedMateLimit=Number(db.prepare('SELECT value FROM app_state WHERE key=?').pluck().get(`practice_mate:${profile}`)??2);
-  const maxMate=Number.isInteger(savedMateLimit)&&savedMateLimit>=1&&savedMateLimit<=4?savedMateLimit:2;
+  const maxMate=mateLimit(db,profile);
   const pool:Record<RecognitionKind,RecognitionPosition[]>={opportunity:[],threat:[],quiet:[]};
-  let mateChecks=0;
+  const verifyMate=boundedMateVerifier(12,1500);
   let positionsLeft=1600;
   for(const game of games) {
     for(const move of decisions.all(game.run,game.id,game.player_color) as Decision[]) {
@@ -116,7 +117,7 @@ export function recognitionPositions(db:SqliteDatabase,profile:string,plan:Learn
           const proof=tacticalPunishment(move.before,fen,line.uci,line.pv,line.mate);
           if(!proof) return [];
           if(proof.kind==='material'&&(line.cp===null||line.cp*(side==='white'?1:-1)<80)) return [];
-          if(proof.kind==='forced_mate'&&(proof.mateIn>maxMate||++mateChecks>12||forcedMate(fen,line.uci,proof.mateIn,1500)!==true)) return [];
+          if(proof.kind==='forced_mate'&&(proof.mateIn>maxMate||verifyMate(fen,line.uci,proof.mateIn)!==true)) return [];
           const motif=tacticalMotif(fen,line,proof);
           const key=`${kind==='opportunity'?'attack':'defend'}:${motif==='fork'?'fork':proof.kind}`;
           const san=legalLine(fen,line);

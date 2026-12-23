@@ -1,7 +1,8 @@
 import {ProfilePage} from "./components/ProfilePage";
 import { DailyPracticePlan } from "./components/DailyPracticePlan";
+import { FocusProgress } from "./components/FocusProgress";
 import { GameQualityProgress } from "./components/GameQualityProgress";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import type { TrainingSessionResponse } from "../../../packages/contracts/src/api";
 import { APP_VERSION } from "../../../packages/contracts/src/version";
@@ -16,7 +17,7 @@ import { Dashboard } from "./components/Dashboard";
 import { PunishBlunderPanel } from "./components/PunishBlunderPanel";
 import { QuietPositionPanel } from "./components/QuietPositionPanel";
 import { OpeningLearningMeasures } from "./components/OpeningLearningMeasures";
-import { OpeningPractice } from "./components/OpeningPractice";
+const OpeningPractice = lazy(async () => ({default:(await import("./components/OpeningPractice")).OpeningPractice}));
 
 type AppView = "today" | "openings" | "games" | "progress" | "profile";
 
@@ -47,6 +48,7 @@ export function App() {
   const [session, setSession] = useState<TrainingSessionResponse | null>(null);
 
   const navigate = (nextView: AppView): void => {
+    if(nextView!=="today"){setManualPractice(false);setTrainingRequest(null);}
     setView(nextView);
     if (view !== nextView) window.history.pushState(null, "", `#${nextView}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -55,6 +57,7 @@ export function App() {
   useEffect(() => {
     const onHashChange = (): void => {
       const nextView = initialView(); setView(nextView);
+      if(nextView!=="today"){setManualPractice(false);setTrainingRequest(null);}
       if (nextView === "games" && new URLSearchParams(window.location.hash.split("?")[1]).has("add")) setShowGameImport(true);
       if (nextView !== "openings") setOpeningFocusActive(false);
     };
@@ -77,9 +80,17 @@ export function App() {
           setGameDays(activeSession.gameDays ?? null);
         }
       }).catch(() => undefined);
-    void get<{status:string}>("/api/v1/practice/daily",controller.signal).then(plan=>{if(!controller.signal.aborted)setDailyPlanActive(plan.status==='active');}).catch(()=>undefined);
     return () => controller.abort();
   }, [profileEpoch]);
+
+  useEffect(() => {
+    if (view !== "openings" || dailyPlanActive) return;
+    const controller = new AbortController();
+    void get<{status:string}>("/api/v1/practice/daily",controller.signal)
+      .then(plan=>{if(!controller.signal.aborted)setDailyPlanActive(plan.status==='active');})
+      .catch(()=>undefined);
+    return () => controller.abort();
+  }, [profileEpoch,view,dailyPlanActive]);
 
   const refresh = (): void => {
     setTrainingRequest(null);
@@ -103,7 +114,7 @@ export function App() {
     setActiveMode("blunder_check");
     setTrainingRequest((current) => ({ itemId, requestId: (current?.requestId ?? 0) + 1 }));
     navigate("today");
-    requestAnimationFrame(() => document.getElementById("trainer")?.scrollIntoView({ behavior: "smooth" }));
+    requestAnimationFrame(() => document.querySelector("#trainer .training-section, #trainer .session-progress")?.scrollIntoView({ block: "start" }));
   };
   const openStartedOpeningPractice = (): void => {
     setRefreshToken((value) => value + 1);
@@ -115,17 +126,17 @@ export function App() {
     setTrainingRequest(null);
     setActiveMode(mode);
     navigate("today");
-    requestAnimationFrame(() => document.getElementById("trainer")?.scrollIntoView({ behavior: "smooth" }));
+    requestAnimationFrame(() => document.querySelector("#trainer .training-section, #trainer .session-progress")?.scrollIntoView({ block: "start" }));
   };
   const startSession = (nextSession: TrainingSessionResponse): void => {
     sessionLoad.current?.abort();
     if (!nextSession.id) return;
-    setSession(nextSession); setSessionError("");
+    setManualPractice(false);setSession(nextSession); setSessionError("");
     setGameDays(nextSession.gameDays ?? null);
     setTrainingRequest(null);
     if (nextSession.currentItem) setActiveMode(nextSession.currentItem.mode);
     navigate("today");
-    requestAnimationFrame(() => document.getElementById("trainer")?.scrollIntoView({ behavior: "smooth" }));
+    requestAnimationFrame(() => document.querySelector("#trainer .training-section, #trainer .session-progress")?.scrollIntoView({ block: "start" }));
   };
   useEffect(() => {
     if (!session?.id || session.status === "completed") return;
@@ -185,22 +196,16 @@ export function App() {
         {view === "today" && (
           <>
             <section className="hero hero-compact">
-              <div><DailyPracticePlan key={profileEpoch} refreshToken={refreshToken} gameDays={gameDays}
-                  recognitionAvailable={!(session||trainingRequest||manualPractice)}
-                  onOpening={()=>navigate("openings")} onThinking={startSession} onGames={()=>navigate("games")}
-                  onBuild={()=>navigate("openings")} onStateChange={setDailyPlanActive}/>
-
-                <div className="workflow-actions">
-                  <button className="secondary" onClick={() => navigate("openings")}>Practise openings</button>
-                  <button className="secondary" onClick={() => navigate("games")}>Review a game</button>
-                </div>
-              </div>
+              <DailyPracticePlan key={profileEpoch} refreshToken={refreshToken} gameDays={gameDays}
+                recognitionAvailable={!(session||trainingRequest||manualPractice)}
+                onOpening={()=>navigate("openings")} onThinking={startSession} onGames={()=>navigate("games")}
+                onImport={()=>openGamesAt('import')} onProfile={()=>navigate('profile')} onStateChange={setDailyPlanActive}/>
             </section>
             <section className="trainer-hub" id="trainer">
               <details className="panel workflow-disclosure thinking-mode-picker manual-practice-options"><summary>Choose your own practice and filters</summary>
 
-            <Dashboard compact gameDays={gameDays} onGameDaysChanged={days => { setGameDays(days); setTrainingRequest(null); }} practiceActive={Boolean(session)} onChooseGames={() => navigate("games")} onImport={() => openGamesAt("import")} refreshToken={refreshToken} onChooseMode={chooseMode} onStartSession={startSession} onProfileChanged={() => {
-              setSession(null); setDailyPlanActive(false); setTrainingRequest(null); setProfileEpoch(value=>value+1);setRefreshToken((value) => value + 1);
+            <Dashboard compact gameDays={gameDays} onGameDaysChanged={days => { setGameDays(days); setTrainingRequest(null); }} onChooseGames={() => navigate("games")} onImport={() => openGamesAt("import")} refreshToken={refreshToken} session={session} onStartSession={startSession} onProfileChanged={() => {
+              setManualPractice(false);setSession(null); setDailyPlanActive(false); setTrainingRequest(null); setProfileEpoch(value=>value+1);setRefreshToken((value) => value + 1);
             }} />
 
 
@@ -217,6 +222,9 @@ export function App() {
                 ))}
               </div>
               </details>
+              {!session&&(manualPractice||trainingRequest)&&<button className="secondary return-to-plan" onClick={()=>{
+                setManualPractice(false);setTrainingRequest(null);setRefreshToken(value=>value+1);navigate('today');
+              }}>Back to plan</button>}
               {session && session.status !== "completed" && (
                 <div className="session-progress" aria-live="polite">
                   <strong>Today’s session</strong>
@@ -237,8 +245,8 @@ export function App() {
           </>
         )}
 
-        {view === "openings" && dailyPlanActive && <div className="panel daily-plan-return"><span>Opening practice · part of your daily plan</span><button className="secondary" onClick={()=>{setRefreshToken(value=>value+1);navigate("today");}}>Back to daily plan</button></div>}
-        {view === "openings" && <OpeningPractice
+        {view === "openings" && dailyPlanActive && <div className="panel daily-plan-return"><span>Daily practice in progress</span><button className="secondary" onClick={()=>{setRefreshToken(value=>value+1);navigate("today");}}>Back to daily plan</button></div>}
+        {view === "openings" && <Suspense fallback={<p role="status">Loading opening practice…</p>}><OpeningPractice
           refreshToken={refreshToken}
           onOpenGames={() => openGamesAt("opening-inbox")}
           onReviewPlayedGame={() => navigate("games")}
@@ -248,7 +256,7 @@ export function App() {
             setGameReviewFocusToken(value => value + 1);
           }}
           onFocusChange={setOpeningFocusActive}
-        />}
+        /></Suspense>}
 
         {view==='profile'&&<ProfilePage key={profileEpoch} onImport={()=>openGamesAt('import')} onAccountsChanged={()=>setRefreshToken(value=>value+1)} onProfileChanged={()=>{
           setSession(null);setDailyPlanActive(false);setTrainingRequest(null);setProfileEpoch(value=>value+1);setRefreshToken(value=>value+1);
@@ -281,14 +289,15 @@ export function App() {
               setView('games');window.history.pushState(null,'',`#games?game=${encodeURIComponent(gameId)}${ply===undefined?'':`&ply=${ply}`}`);
               setGameReviewFocusToken(value=>value+1);
             }}/>
+            <FocusProgress key={`focus-${profileEpoch}`} refreshToken={refreshToken}/>
             <section className="panel opening-progress-link" aria-label="Opening progress">
               <div><h3>Preparation gaps</h3>
                 <p>Check replies in Openings. Thinking-practice results are below.</p></div>
               <button className="secondary" onClick={() => navigate("openings")}>Open saved repertoires</button>
             </section>
             <OpeningLearningMeasures refreshToken={refreshToken} />
-            <Dashboard gameDays={gameDays} onGameDaysChanged={days => { setGameDays(days); setTrainingRequest(null); }} practiceActive={Boolean(session)} onChooseGames={() => navigate("games")} onImport={() => openGamesAt("import")} refreshToken={refreshToken} onChooseMode={chooseMode} onStartSession={startSession} onProfileChanged={() => {
-              setSession(null); setDailyPlanActive(false); setTrainingRequest(null); setProfileEpoch(value=>value+1);setRefreshToken((value) => value + 1);
+            <Dashboard gameDays={gameDays} onGameDaysChanged={days => { setGameDays(days); setTrainingRequest(null); }} onChooseGames={() => navigate("games")} onImport={() => openGamesAt("import")} refreshToken={refreshToken} session={session} onStartSession={startSession} onProfileChanged={() => {
+              setManualPractice(false);setSession(null); setDailyPlanActive(false); setTrainingRequest(null); setProfileEpoch(value=>value+1);setRefreshToken((value) => value + 1);
             }} />
           </>
         )}

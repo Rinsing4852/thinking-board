@@ -21,7 +21,7 @@ import type { SqliteDatabase } from "../db/database.js";
 import { id, now } from "../lib/ids.js";
 import { activeProfileId } from "./profile.js";
 import { recordReview } from "./review-scheduler.js";
-import { parseGameDays, practiceScope } from "./practice-scope.js";
+import { parseGameDays, newPracticeScope, practiceScope } from "./practice-scope.js";
 
 const MODE_LABELS: Record<string, string> = {
   blunder_check: "Blunder checks",
@@ -252,7 +252,7 @@ export class V1TrainingService {
   }
 
   dashboard(gameDays: number | null = null): DashboardResponse {
-    const scope = practiceScope(gameDays);
+    const scope = newPracticeScope(this.db, gameDays);
     const selectedProfileId = activeProfileId(this.db);
     const profile = selectedProfileId ? this.db.prepare("SELECT id, display_name FROM player_profiles WHERE id = ?")
       .get(selectedProfileId) as { id: string; display_name: string } | undefined : undefined;
@@ -331,7 +331,7 @@ export class V1TrainingService {
 
   createSession(requestedSize = 15, gameDays: number | null = null, focusItemIds?:string[]): TrainingSessionResponse {
     gameDays = parseGameDays(gameDays);
-    const scope = practiceScope(focusItemIds ? null : gameDays);
+    const scope = newPracticeScope(this.db, focusItemIds ? null : gameDays);
     const size = Math.max(1, Math.min(50, Math.round(requestedSize)));
     const selectedProfileId = activeProfileId(this.db);
     const profile = selectedProfileId ? { id: selectedProfileId } : undefined;
@@ -519,7 +519,7 @@ export class V1TrainingService {
     const profileId = activeProfileId(this.db);
     if (!profileId) return undefined;
     const where = pool === "due" ? "AND rs.due_at <= ?" : pool === "mastered" ? "AND rs.mastery_level >= 4" : "";
-    const scope = practiceScope(itemId ? null : gameDays);
+    const scope = itemId ? practiceScope() : newPracticeScope(this.db, gameDays);
     const params = [...scope.params, mode, profileId, ...(itemId ? [itemId] : []), ...(pool === "due" ? [now()] : [])];
     const itemWhere = itemId ? "AND ti.id = ?" : "";
     const order = pool === "random" ? "ORDER BY RANDOM()" : "ORDER BY rs.due_at, ti.created_at";
@@ -588,7 +588,7 @@ export class V1TrainingService {
   }
 
   private empty(mode: "punish_blunder" | "quiet_position", gameDays: number | null = null): EmptyTrainingResponse {
-    const scope = practiceScope(gameDays);
+    const scope = newPracticeScope(this.db, gameDays);
     const counts = this.db.prepare(`
       SELECT COUNT(*) AS active,
              SUM(CASE WHEN rs.mastery_level >= 4 THEN 1 ELSE 0 END) AS mastered
@@ -656,7 +656,7 @@ export class V1TrainingService {
   }
 
   private recommendedMix(size: number, profileId: string, gameDays: number | null = null): DashboardResponse["recommendedSession"] {
-    const scope = practiceScope(gameDays);
+    const scope = newPracticeScope(this.db, gameDays);
     const available = this.db.prepare(`
       SELECT ti.mode, COUNT(*) AS count FROM training_items ti JOIN review_states rs ON rs.item_id = ti.id
       WHERE ti.active = 1 AND ti.profile_id = ? AND rs.due_at <= ? ${scope.sql} GROUP BY ti.mode

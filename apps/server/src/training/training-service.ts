@@ -1,4 +1,4 @@
-import {tacticalLesson} from '../../../../packages/contracts/src/tactical-lessons.js';
+import {openedCheck,conciseExplanation,tacticalLesson} from '../../../../packages/contracts/src/tactical-lessons.js';
 import {tacticalMotif} from '../games/game-tactical-evidence.js';
 import {tacticalPunishment} from '../analysis/tactical-punishment.js';
 import { Chess } from "chess.js";
@@ -18,7 +18,7 @@ import type { SqliteDatabase } from "../db/database.js";
 import { now } from "../lib/ids.js";
 import { activeProfileId } from "./profile.js";
 import { recordReview } from "./review-scheduler.js";
-import { practiceScope } from "./practice-scope.js";
+import { newPracticeScope, practiceScope } from "./practice-scope.js";
 
 interface ExerciseRow {
   item_id: string;
@@ -51,7 +51,10 @@ function lessonForAttempt(attempt:AttemptRow) {
   const mate=evidence.proof.kind==='forced_mate'?(new Chess(attempt.fen_after).turn()==='w'?1:-1)*evidence.proof.mateIn:null;
   const proof=tacticalPunishment(attempt.fen_before,attempt.fen_after,root,pv,mate);
   if(!proof)return undefined;
-  return tacticalLesson(tacticalMotif(attempt.fen_after,{uci:root,mate,pv},proof),evidence.exerciseKind!=='missed_opportunity')??undefined;
+  const defending=evidence.exerciseKind!=='missed_opportunity';
+  const lesson=tacticalLesson(tacticalMotif(attempt.fen_after,{uci:root,mate,pv},proof),defending);
+  const cue=defending&&openedCheck(attempt.fen_before,attempt.fen_after,root);
+  return lesson&&cue?{...lesson,warning:cue}:lesson??undefined;
  } catch {return undefined;}
 }
 
@@ -104,7 +107,7 @@ export class TrainingService {
         ? "AND rs.mastery_level >= 4"
         : "";
     const order = pool === "random" ? "ORDER BY RANDOM()" : "ORDER BY rs.due_at, ti.created_at";
-    const scope = practiceScope(itemId ? null : gameDays);
+    const scope = itemId ? practiceScope() : newPracticeScope(this.db, gameDays);
     const params = [...scope.params, profileId, ...(itemId ? [itemId] : []), ...(pool === "due" ? [now()] : [])];
     const itemWhere = itemId ? "AND ti.id = ?" : "";
     const row = this.db.prepare(`
@@ -137,7 +140,7 @@ export class TrainingService {
         ? "AND rs.mastery_level >= 4"
         : "";
     const order = pool === "random" ? "ORDER BY RANDOM()" : "ORDER BY rs.due_at, ti.created_at";
-    const scope = practiceScope(itemId ? null : gameDays);
+    const scope = itemId ? practiceScope() : newPracticeScope(this.db, gameDays);
     const params = [...scope.params, profileId, ...(itemId ? [itemId] : []), ...(pool === "due" ? [now()] : [])];
     const itemWhere = itemId ? "AND ti.id = ?" : "";
     const row = this.db.prepare(`
@@ -242,7 +245,7 @@ export class TrainingService {
     const feedback = {
       ...(lesson?{lesson}:{}),
       acceptableMoves: acceptable,
-      explanation: attempt.explanation,
+      explanation: conciseExplanation(attempt.explanation),
       checklistPoint: "Check both sides: what can I win now, and what can they take after my move?",
     };
 
@@ -274,7 +277,7 @@ export class TrainingService {
 
   reveal(attemptId: string): TrainingAnswerResponse {
     const attempt = this.db.prepare(`
-      SELECT ta.id, ta.item_id, ta.started_at, ta.answered_at,
+      SELECT ta.id, ta.item_id, ta.started_at, ta.answered_at, ta.outcome, ta.feedback_json,
              CASE WHEN json_extract(bci.evidence_json,'$.exerciseKind')='missed_opportunity' THEN before_pos.fen ELSE p.fen END AS fen_after, before_pos.fen AS fen_before, bci.evidence_json, bci.explanation
       FROM training_attempts ta
       JOIN blunder_check_items bci ON bci.item_id = ta.item_id
@@ -282,7 +285,12 @@ export class TrainingService {
       JOIN positions p ON p.id = bci.after_candidate_position_id
       JOIN positions before_pos ON before_pos.id=bci.before_position_id
       WHERE ta.id = ? AND ta.abandoned_at IS NULL AND ti.profile_id = ?
-    `).get(attemptId, activeProfileId(this.db)) as AttemptRow | undefined;
+    `).get(attemptId, activeProfileId(this.db)) as (AttemptRow & {outcome:string;feedback_json:string}) | undefined;
+    // Replaying a lost response returns exactly the saved feedback and never schedules twice.
+    if (attempt?.answered_at && attempt.outcome==='revealed') {
+      const saved=JSON.parse(attempt.feedback_json) as Partial<TrainingAnswerResponse>;
+      if(saved.revealed)return saved as TrainingAnswerResponse;
+    }
     if (!attempt || attempt.answered_at) throw new Error("Attempt not found or already completed");
     const responses = this.db.prepare(`
       SELECT move_uci, move_san, categories_json
@@ -297,16 +305,9 @@ export class TrainingService {
     const duration = attempt.started_at
       ? Math.max(0, Date.parse(answeredAt) - Date.parse(attempt.started_at))
       : 0;
-    this.db.transaction(() => {
-      this.db.prepare(`
-        UPDATE training_attempts SET answered_at = ?, duration_ms = ?, score = 0,
-          outcome = 'revealed', feedback_json = ? WHERE id = ?
-      `).run(answeredAt, duration, JSON.stringify({ acceptableMoves }), attemptId);
-      recordReview(this.db, attempt.item_id, false, duration, "revealed", answeredAt);
-      this.onReviewed?.(attemptId);
-    })();
     const lesson=lessonForAttempt(attempt);
-    return {
+    const feedback:TrainingAnswerResponse = {
+      revealed:true,
       ...(lesson?{lesson}:{}),
       outcome: "incorrect",
       score: 0,
@@ -314,9 +315,18 @@ export class TrainingService {
       moveCorrect: false,
       playedMoveSan: null,
       acceptableMoves,
-      explanation: attempt.explanation,
+      explanation: conciseExplanation(attempt.explanation),
       checklistPoint: "Check both sides: what can I win now, and what can they take after my move?",
     };
+    this.db.transaction(() => {
+      this.db.prepare(`
+        UPDATE training_attempts SET answered_at = ?, duration_ms = ?, score = 0,
+          outcome = 'revealed', feedback_json = ? WHERE id = ?
+      `).run(answeredAt, duration, JSON.stringify(feedback), attemptId);
+      recordReview(this.db, attempt.item_id, false, duration, "revealed", answeredAt);
+      this.onReviewed?.(attemptId);
+    })();
+    return feedback;
   }
 
   answerWhatChanged(
@@ -409,13 +419,13 @@ export class TrainingService {
     return {
       correctCategory: attempt.answer_category,
       correctSquares,
-      explanation: attempt.explanation,
+      explanation: conciseExplanation(attempt.explanation),
       checklistPoint: "Before calculating, identify every concrete change caused by their last move.",
     };
   }
 
   private emptyResponse(mode: "blunder_check" | "what_changed", gameDays: number | null = null): EmptyTrainingResponse {
-    const scope = practiceScope(gameDays);
+    const scope = newPracticeScope(this.db, gameDays);
     const counts = this.db.prepare(`
       SELECT
         SUM(CASE WHEN due_at <= ? THEN 1 ELSE 0 END) AS due,

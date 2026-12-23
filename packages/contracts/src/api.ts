@@ -924,6 +924,7 @@ export interface CandidateGenerationAnswerResponse {
 }
 
 export interface TrainingAnswerResponse {
+  revealed?:boolean;
   lesson?:{warning:string;habit:string};
   outcome: "excellent" | "partial" | "incorrect";
   score: number;
@@ -1139,7 +1140,7 @@ export interface GameLibraryAnalysis {
 }
 export type GameErrorType='all'|'blunder'|'mistake'|'inaccuracy'|'attacking'|'defending'|'fork'|'capture'|'mates'|'opening';
 export interface CrossGamePosition {
- gameId:string;snapshotId:string;checkpointId:string;ply:number;opponent:string;playerColor:Color;source:GameSource;playedAt:string|null;label:string;
+ gameId:string;snapshotId:string|null;checkpointId:string;ply:number;opponent:string;playerColor:Color;source:GameSource;playedAt:string|null;label:string;
 }
 export interface CrossGameSelection {
  profileId:string;positions:CrossGamePosition[];totalMatches:number;unanalysedGames:number;
@@ -1147,7 +1148,7 @@ export interface CrossGameSelection {
 export interface GameReplayAction {
   snapshotId:string; version:number;
   action:"latest"|"next"|"previous"|"jump"|"retry"|"answer"|"reveal"|"refresh"|"schedule"|"skip"|"key_study"|"next_key"|"practice_start"|"practice_next"|"practice_skip"|"practice_exit"|"review_point"|"review_status";
-  ply?:number; checkpointId?:string; moveUci?:string;
+  ply?:number; checkpointId?:string; moveUci?:string; preferEngine?:boolean;
   reviewed?: boolean; reviewStatus?: GameReviewProgress["status"];
   filters?: GamePracticeFilter[];
   maxMateIn?: number;
@@ -1187,18 +1188,39 @@ export interface GameQualitySide {
   moves:number; accuracy:number|null; counts:Record<GameMoveGrade,number>; errorsPer100Moves:number|null;
   firstMistake:number|null; firstBlunder:number|null;
 }
+export interface GameCoachingDecision {
+  ply: number;
+  lesson: string;
+  cue: string;
+  line: string[];
+  lineKind: "better" | "reply";
+  repeatedAt: number[];
+}
+export interface GameCoachingReport {
+  decisions: GameCoachingDecision[];
+  habit: null | {
+    text: string;
+    earlier: null | { uncheckedGames?:number; games: number; matches: number; example: null | { gameId: string; ply: number; opponent: string } };
+    practiceItemId: string | null;
+    inSavedFocus: boolean;
+    focusChoice: null | { profileId: string; previousPlanId: string | null; focusId: string; timeControl: string; cohort: string };
+  };
+}
 export interface GameQualityReport {
   gameId:string; analyzedAt:string; cohort:string; engine:string; depth:number; ruleVersion:string;
   playerColor:Color; timeControl:string; white:GameQualitySide; black:GameQualitySide;
   moves:GameQualityMove[]; opening:GameOpeningConnection|null;
+  coach?: GameCoachingReport | null;
 }
 export interface GameQualityWindow {
   games:number; moves:number; accuracy:number|null; goodMovePercent:number|null; blundersPerGame:number|null; mistakesPerGame:number|null;
+  inaccuraciesPerGame:number|null; blundersPer100Moves:number|null;
   errorsPer100Moves:number|null; firstMistakeMedian:number|null; firstBlunderMedian:number|null; blunderFreeGames:number;
   checkpoints:Array<{move:number;observed:number;withoutBlunder:number;endedEarlier:number}>;
 }
 export interface GameQualitySource {
   gameId:string; white:string; black:string; playedAt:string; playerColor:Color; result:string;
+  learnerRating:number|null; opponentRating:number|null;
   accuracy:number|null; blunders:number; mistakes:number;
   firstError:{ply:number;moveNumber:number;san:string;grade:"mistake"|"blunder"}|null;
   practiceItemId:string|null;
@@ -1214,6 +1236,7 @@ export interface GameQualityTrends {
 
 /** A short routine links existing schedulers without merging memory scores. */
 export interface DailyPracticePlan {
+  learningFocus?: LearningFocusPlan;
   openingKind?: "recall" | "lesson";
   profileId: string;
   id: string | null;
@@ -1241,7 +1264,7 @@ export interface FocusTransferWindow {
 }
 export interface FocusTransfer {
  practisedAt:string;source:GameSource;playerColor:Color;incompleteGames:number;timingExcludedGames:number;before:FocusTransferWindow;after:FocusTransferWindow;
- comparableGames?:number;
+ comparableGames?:number;uncheckedGames?:number;
 }
 export interface LearningFocusPlan {
  personalPlan?:PersonalLearningPlan|null;

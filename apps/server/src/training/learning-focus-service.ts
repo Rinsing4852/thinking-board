@@ -10,7 +10,9 @@ import {now} from '../lib/ids.js';
 import {parseGameDays} from './practice-scope.js';
 import {timeControl} from '../analysis/game-quality-service.js';
 import {significantMistake,worthwhileTacticalLine,tacticalPunishment,type SavedMoveAssessment} from '../analysis/tactical-punishment.js';
-import {forcedMate,tacticalMotif} from '../games/game-tactical-evidence.js';
+import {positionKey} from './practice-diversity.js';
+import {mateLimit} from './mate-preference.js';
+import {boundedMateVerifier,tacticalMotif} from '../games/game-tactical-evidence.js';
 import {tacticalLesson} from '../../../../packages/contracts/src/tactical-lessons.js';
 import type {V1TrainingService} from './v1-training-service.js';
 
@@ -26,9 +28,9 @@ export class LearningFocusService {
   }
   return store.present(recommended,(days,control,focusId,cohort,anchors,recall,study)=>this.compute(days,control,focusId,cohort,anchors,recall,study));
  }
- choose(profile:string,focusId:string,gameDays:number|null,control:string|undefined,expectedPlanId:string|null,expectedCohort?:string):LearningFocusPlan {
+ choose(profile:string,focusId:string,gameDays:number|null,control:string|undefined,expectedPlanId:string|null,expectedCohort?:string,fromGame=false):LearningFocusPlan {
   if(profile!==activeProfileId(this.db))throw new Error('Your player changed. Reload the learning focus.');
-  const recommended=this.compute(gameDays,control,focusId);
+  const recommended=this.compute(gameDays,control,focusId,fromGame?expectedCohort:undefined);
   if(recommended.focus?.id!==focusId||expectedCohort&&recommended.cohort!==expectedCohort)throw new Error('The recommendation changed. Reload before saving.');
   new PersonalPlanStore(this.db).choose(profile,recommended,expectedPlanId);
   return this.get(gameDays,control);
@@ -59,13 +61,16 @@ export class LearningFocusService {
   const practiceGames=new Set(eligible.map(g=>g.id));
   const byGame=new Map([...eligible,...comparison].map(g=>[g.id,g]));
   const groups=new Map<string,Array<Item&{game:Game;pattern:string;motif:string;defending:boolean}>>();
-  const savedMateLimit=Number(this.db.prepare("SELECT value FROM app_state WHERE key=?").pluck().get(`practice_mate:${profile}`)??2);
-  const mateLimit=Number.isInteger(savedMateLimit)&&savedMateLimit>=1&&savedMateLimit<=4?savedMateLimit:2;
-  let mateChecks=0;
+  const maxMate=mateLimit(this.db,profile);
+  // The budget applies to uncached searches only. A legal mate in one needs no tree search.
+  const verifyMate=boundedMateVerifier(8);
+  const unchecked=new Map<string,Set<string>>();
+  const gameIds=[...byGame.keys()];
   for(const row of this.db.prepare(`SELECT ti.id,ti.game_id,ti.source_move_id,m.ply,p.fen AS fenBefore,a.fen AS fenAfter,bci.evidence_json,rs.due_at,rs.attempts,rs.successes
     FROM training_items ti JOIN blunder_check_items bci ON bci.item_id=ti.id JOIN moves m ON m.id=ti.source_move_id
     JOIN positions p ON p.id=m.from_position_id JOIN positions a ON a.id=m.to_position_id JOIN review_states rs ON rs.item_id=ti.id
-    WHERE ti.profile_id=? AND ti.active=1 AND ti.mode='blunder_check' ORDER BY ${anchorIds.length?`CASE WHEN ti.game_id IN (${anchorIds.map(()=>'?').join(',')}) THEN 0 ELSE 1 END,`:''}ti.created_at DESC,m.ply LIMIT 2000`).all(profile,...anchorIds) as Item[]){
+    WHERE ti.profile_id=? AND ti.active=1 AND ti.mode='blunder_check'
+      AND ti.game_id IN (${gameIds.map(()=>'?').join(',')||'NULL'}) ORDER BY ${anchorIds.length?`CASE WHEN ti.game_id IN (${anchorIds.map(()=>'?').join(',')}) THEN 0 ELSE 1 END,`:''}ti.created_at DESC,m.ply`).all(profile,...gameIds,...anchorIds) as Item[]){
    const game=byGame.get(row.game_id);if(!game)continue;
    let evidence:{detector?:string;exerciseKind?:string;proof?:{kind:string;mateIn?:number;pvUci?:string[]}};
    try{evidence=JSON.parse(row.evidence_json);}catch{continue;}
@@ -86,7 +91,16 @@ export class LearningFocusService {
    const proof=tacticalPunishment(row.fenBefore,fen,line.uci,line.pv,line.mate);if(!proof)continue;
    const assessment=this.db.prepare('SELECT * FROM move_assessments WHERE run_id=? AND move_id=?').get(game.run_id,row.source_move_id) as SavedMoveAssessment|undefined;
    if(!assessment||!significantMistake(assessment,game.player_color)&&!(attacking&&proof.kind==='forced_mate'))continue;
-   if(proof.kind==='forced_mate'&&(proof.mateIn>mateLimit||++mateChecks>8||forcedMate(fen,line.uci,proof.mateIn,1000)!==true))continue;
+   if(proof.kind==='forced_mate'){
+    if(proof.mateIn>maxMate)continue;
+    const verified=verifyMate(fen,line.uci,proof.mateIn);
+    if(verified===null){
+     const key=(attacking?'attack':'defend')+':forced_mate';
+     const excluded=unchecked.get(key)??new Set<string>();
+     excluded.add(game.id);unchecked.set(key,excluded);
+    }
+    if(!verified)continue;
+   }
    const motif=tacticalMotif(fen,{uci:line.uci,mate:line.mate,pv:line.pv},proof);
    const pattern=proof.kind==='forced_mate'?(attacking?'Finding short mates':'Preventing mating threats'):motif==='fork'?(attacking?'Spotting winning forks':'Preventing forks'):(attacking?'Taking winning opportunities':'Preventing material loss');
    const key=(attacking?'attack':'defend')+':'+(motif==='fork'?'fork':proof.kind);
@@ -101,23 +115,34 @@ export class LearningFocusService {
    return [{key,items,allItems,unique,score:recent,severity:unique.reduce((sum,item)=>sum+(item.chance_loss??0),0)/unique.length}];
   }).sort((a,b)=>b.score-a.score||b.severity-a.severity||a.key.localeCompare(b.key));
   const top=preferredFocus?ranked.find(group=>group.key===preferredFocus):ranked[0];
+  const unverified=new Set(top?unchecked.get(top.key):[...unchecked.values()].flatMap(ids=>[...ids]));
+  // A verified occurrence already answers the game-level question.
+  for(const item of top?.allItems??[])unverified.delete(item.game_id);
+  const excluded=eligible.filter(game=>unverified.has(game.id)).length;
   const recall=new Set(recallItems);
   const due=top?.items.filter(item=>item.due_at<=now()).sort((a,b)=>
    Number(recall.has(b.id))-Number(recall.has(a.id))||
    Number(b.attempts>b.successes)-Number(a.attempts>a.successes)||
    b.game.played_at.localeCompare(a.game.played_at))??[];
-  const selected:typeof due=[];for(const item of due){if(!selected.some(chosen=>chosen.game_id===item.game_id))selected.push(item);if(selected.length===3)break;}
+  const selected:typeof due=[];
+  const boards=new Set<string>();
+  for(const item of due){
+   const board=positionKey(item.defending?item.fenAfter:item.fenBefore);
+   if(boards.has(board)||selected.some(chosen=>chosen.game_id===item.game_id))continue;
+   boards.add(board);selected.push(item);
+   if(selected.length===3)break;
+  }
   const sources=top?[...top.unique].sort((a,b)=>b.game.played_at.localeCompare(a.game.played_at)).slice(0,5):[];
   const example=sources[0];
   const focus=top&&example?{id:top.key,title:example.pattern,provisional:top.unique.length<2,games:top.unique.length,
     lesson:tacticalLesson(example.motif,example.defending),
-    transfer:focusTransfer(this.db,comparison,top.allItems,profile,study),
-    reason:`${top.unique.length<2?'Provisional: one supporting game.':'Recurring pattern.'} Seen in ${top.unique.length} of ${eligible.length} comparable analysed games. Recent recurrence is prioritised, then severity.`,
+    transfer:focusTransfer(this.db,comparison,top.allItems,profile,study,unverified),
+    reason:`${top.unique.length<2?'Provisional: one supporting game.':'Recurring pattern.'} Seen in ${top.unique.length} of ${eligible.length-excluded} comparable analysed games.${excluded?` ${excluded} excluded pending mate verification.`:''}`,
     nextStep:selected.length?`Practise ${selected.length} due positions from different games, then revisit the supporting decisions.`:'No positions are due. Review a supporting game or return after the next scheduled review.',
     dueCount:selected.length,nextDueAt:top.items.map(item=>item.due_at).sort()[0]??null,
     sources:sources.map(item=>({gameId:item.game_id,ply:item.ply-1,checkpointId:`engine:${item.source_move_id}`,white:item.game.white_name,black:item.game.black_name,playedAt:item.game.played_at})),itemIds:selected.map(item=>item.id)}:null;
-  return {profileId:profile,gameDays,timeControl:control,timeControls:controls,cohort,eligibleGames:eligible.length,analysedGames:games.length,focus,
-    message:focus?'Based on verified tactical exercises in up to 100 recent analysed games. Other weaknesses may be unclassified.':'No verified tactical pattern is available in this evidence window. This is not proof of mistake-free play.'};
+  return {profileId:profile,gameDays,timeControl:control,timeControls:controls,cohort,eligibleGames:eligible.length-excluded,analysedGames:games.length,focus,
+    message:!focus&&excluded?`${excluded} games still need mate verification. No verified focus yet.`:focus?'Based on verified tactical exercises in up to 100 recent analysed games. Other weaknesses may be unclassified.':'No verified tactical pattern is available in this evidence window. This is not proof of mistake-free play.'};
  }
  start(profileId:string,focusId:string,gameDays:number|null=null,control?:string):TrainingSessionResponse{
   if(profileId!==activeProfileId(this.db))throw new Error('Your player changed. Reload the learning focus.');

@@ -34,10 +34,12 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
   const [feedback, setFeedback] = useState<TrainingAnswerResponse | null>(null);
   const [error, setError] = useState("");
 
+  const [busy,setBusy]=useState(false);
+  const [retryReveal,setRetryReveal]=useState(false);
   const loadVersion = useRef(0);
   const loadNext = async (pool = "due"): Promise<void> => {
     const version = ++loadVersion.current;
-    setExercise(null); setEmpty(null);
+    setBusy(false);setRetryReveal(false);setExercise(null); setEmpty(null);
     setError("");
     setFeedback(null);
     setCategory(null);
@@ -70,16 +72,18 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
   const missed = exercise?.exerciseKind === "missed_opportunity";
   const answerFen = exercise ? missed ? exercise.fenBefore : exercise.fenAfterCandidate : "";
   const playCandidate = async (): Promise<void> => {
-    if (!exercise) return;
+    if (!exercise||busy) return;
+    const version=loadVersion.current;setBusy(true);setError("");
     try {
       const started = await post<{ attemptId: string }>(`/api/v1/training/items/${exercise.itemId}/start`, { sessionId });
+      if(version!==loadVersion.current)return;
       setExercise({ ...exercise, attemptId: started.attemptId });
       setDisplayFen(exercise.exerciseKind === "missed_opportunity" ? exercise.fenBefore : exercise.fenAfterCandidate);
       setDisplayMove(exercise.exerciseKind === "missed_opportunity" ? null : exercise.candidateMoveUci);
       setPhase("answer");
     } catch (startError) {
-      setError(startError instanceof Error ? startError.message : "Could not start exercise");
-    }
+      if(version===loadVersion.current)setError(startError instanceof Error ? startError.message : "Could not start exercise");
+    } finally {if(version===loadVersion.current)setBusy(false);}
   };
 
   const previewReply = (uci: string, san: string): void => {
@@ -121,22 +125,28 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
   };
 
   const submit = async (): Promise<void> => {
-    if (!exercise?.attemptId || !category || !move) return;
+    if (!exercise?.attemptId || !category || !move || busy || retryReveal) return;
+    const version=loadVersion.current;setBusy(true);setError("");
     try {
       const result = await post<TrainingAnswerResponse>(
         `/api/v1/training/attempts/${exercise.attemptId}/answer`,
         { category, moveUci: move.uci },
       );
-      showFeedback(result);
+      if(version===loadVersion.current)showFeedback(result);
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Could not submit answer");
-    }
+      if(version===loadVersion.current)setError(submitError instanceof Error ? submitError.message : "Could not submit answer");
+    } finally {if(version===loadVersion.current)setBusy(false);}
   };
 
   const reveal = async (): Promise<void> => {
-    if (!exercise?.attemptId) return;
-    const result = await post<TrainingAnswerResponse>(`/api/v1/training/attempts/${exercise.attemptId}/reveal`);
-    showFeedback(result);
+    if (!exercise?.attemptId||busy) return;
+    const version=loadVersion.current;setBusy(true);setError("");
+    try {
+      const result=await post<TrainingAnswerResponse>(`/api/v1/training/attempts/${exercise.attemptId}/reveal`);
+      if(version===loadVersion.current)showFeedback({...result,revealed:true});
+    } catch {
+      if(version===loadVersion.current){setRetryReveal(true);setError("Could not confirm the answer. Retry to recover this exercise.");}
+    } finally {if(version===loadVersion.current)setBusy(false);}
   };
 
   return (
@@ -173,7 +183,7 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
             <ChessBoard
               fen={displayFen}
               orientation={boardOrientation}
-              interactive={phase === "answer" && !move}
+              interactive={phase === "answer" && !move && !busy && !retryReveal}
               lastMove={displayMove}
               onMove={previewReply}
             />
@@ -188,7 +198,7 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
                 <p className="instruction">
                   You were playing <strong>{exercise.playerColor}</strong>. {missed ? "Look for the winning move you missed before playing your game move." : "First study the position before your move, then show the move you actually made."}
                 </p>
-                <button onClick={() => void playCandidate()}>{missed ? "Find my missed opportunity" : "Play my move on the board"}</button>
+                <button disabled={busy} onClick={() => void playCandidate()}>{missed ? "Find my missed opportunity" : "Play my move on the board"}</button>
               </div>
             )}
             {phase === "answer" && !feedback && (
@@ -215,23 +225,23 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
                   {move ? <>Your selected reply: <strong>{move.san}</strong> <button className="inline-link" onClick={changeReply}>Change</button></> : missed ? "Select your piece, then its destination square." : "Select the opponent’s piece, then select its destination square."}
                 </div>
                 <div className="answer-actions">
-                  <button disabled={!category || !move} onClick={() => void submit()}>Check my answer</button>
-                  <button className="text-button" onClick={() => void reveal()}>Show answer</button>
+                  <button disabled={!category || !move || busy || retryReveal} onClick={() => void submit()}>Check my answer</button>
+                  <button className="text-button" disabled={busy} onClick={() => void reveal()}>{retryReveal?"Retry show answer":"Show answer"}</button>
                 </div>
               </>
             )}
 
             {feedback && (
               <div className={`feedback ${feedback.outcome}`} role="status">
-                <span className="feedback-label">{feedback.outcome === "excellent" ? "Seen" : feedback.outcome === "partial" ? "Partly seen" : "Missed"}</span>
-                <h3>{feedback.outcome === "excellent"
+                <span className="feedback-label">{feedback.revealed?"Answer shown":feedback.outcome === "excellent" ? "Seen" : feedback.outcome === "partial" ? "Partly seen" : "Missed"}</span>
+                <h3>{feedback.revealed?(missed?"The winning move":"The opponent’s reply"):feedback.outcome === "excellent"
                   ? missed ? "You found the missed opportunity" : "You caught the danger"
                   : feedback.categoryCorrect
                     ? "Right danger, wrong reply"
                     : feedback.moveCorrect
                       ? "Right reply, wrong label"
                       : "This was the danger to find"}</h3>
-                {category && move && <p className="answer-comparison">
+                {!feedback.revealed && category && move && <p className="answer-comparison">
                   You chose <strong>{categoryLabel(category)}</strong> and played <strong>{move.san}</strong>.
                   {!feedback.categoryCorrect && <> The reply is a <strong>{categoryLabel(feedback.acceptableMoves[0]?.categories[0] ?? "threat")}</strong>.</>}
                 </p>}
@@ -248,7 +258,7 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
                 <button onClick={() => sessionId ? onCompleted() : void loadNext()}>{sessionId ? "Continue session" : "Next exercise"}</button>
               </div>
             )}
-            {error && <p className="error">{error}</p>}
+            {error && <p className="error" role="alert">{error}</p>}
           </div>
         </div>
       )}
