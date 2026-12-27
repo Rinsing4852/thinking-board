@@ -1403,3 +1403,20 @@ footer a {color:var(--lime);text-underline-offset:.2em}
 .mate-practice-link {display:inline-block;color:var(--lime);padding:.75rem 0;text-underline-offset:.2em}
 .learning-focus .focus-only {margin:0}
 .focus-only summary {color:var(--ink-soft)}
+
+.profile-page .mate-default { margin-top:1rem; }
+.profile-page .schedule-switch { font-size:1rem; display:flex; align-items:center; gap:.65rem; min-height:44px; }
+.profile-page .schedule-switch input {
+  appearance:none; width:3rem; height:1.75rem; min-height:0; margin:0; padding:.2rem;
+  border:1px solid var(--ink-soft); border-radius:2rem; background:#35453c; cursor:pointer;
+}
+.profile-page .schedule-switch input::before {
+  content:""; display:block; width:1.2rem; height:1.2rem; border-radius:50%; background:white;
+}
+.profile-page .schedule-switch input:checked {background:var(--lime)}
+.profile-page .schedule-switch input:checked::before {transform:translateX(1.25rem);background:#101512}
+.daily-overview label {display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.daily-overview select {min-height:44px;border-radius:8px;color:inherit;background:#101512;padding:.5rem}
+.daily-overview small {display:block;margin-top:.4rem}
+.profile-page input[type=time] { min-height:44px; max-width:100%; font-size:1rem; }
+.profile-page select { max-width:100%; min-width:0; }

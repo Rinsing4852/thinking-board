@@ -16,6 +16,13 @@ test('[G3_REVIEW_LINK_UI] starts a short daily plan, resumes its opening queue a
   const plan=page.getByRole('region',{name:'Your daily practice plan',exact:true});
   await expect(page.getByRole('grid',{name:'Chess position',exact:true})).toBeHidden();
   await expect(plan).toContainText('Opening recall');await expect(plan).toContainText('Game decisions');
+ const minutes=plan.getByLabel('Time available');
+ await minutes.selectOption('15');
+ await expect(plan).toContainText('min of due practice');
+ await page.reload();
+ await expect(minutes).toHaveValue('15');
+ await minutes.selectOption('0');
+ await expect(plan).not.toContainText('min of due practice');
   await page.screenshot({path:info.outputPath('daily-plan-start.png'),animations:'disabled'});
   await plan.getByRole('button',{name:'Start daily practice',exact:true}).click();
   await expect(page.getByRole('button',{name:'Back to daily plan',exact:true})).toBeVisible();

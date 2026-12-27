@@ -28,6 +28,20 @@ describe('short daily practice plan',()=>{
   const openings=new OpeningReviewService(db),training=new V1TrainingService(db),service=new DailyPracticeService(db,openings,training);
   return {db,profile,openings,training,service};
  }
+ it('sizes one plan without padding it and preserves the game-first order after restarting',()=>{
+  const f=fixture();
+  expect(()=>f.service.setMinutes('other',15,null)).toThrow();
+  expect(()=>f.service.setMinutes(f.profile,13,null)).toThrow();
+  const plan=f.service.setMinutes(f.profile,15,null);
+  expect(plan).toMatchObject({minutes:15,next:'thinking',thinkingCount:1});
+  expect(plan.estimatedMinutes).toBeLessThan(15);
+  const started=f.service.start(f.profile);
+  expect(started.thinkingSession?.id).toBeTruthy();
+  expect(()=>f.service.setMinutes(f.profile,60,null)).toThrow();
+  expect(f.service.start(f.profile).thinkingSession?.id).toBe(started.thinkingSession?.id);
+  f.db.prepare("UPDATE training_sessions SET status='completed' WHERE id=?").run(started.thinkingSession!.id);
+  expect(f.service.get()).toMatchObject({minutes:15,next:'opening',thinkingDone:true});
+ });
  it('links opening recall then game decisions and resumes the same queues without duplicate credit',()=>{
   const f=fixture();const preview=f.service.get();expect(preview).toMatchObject({status:'ready',next:'opening',thinkingCount:1});expect(preview.openingCount).toBeGreaterThan(0);
   expect(f.db.prepare('SELECT COUNT(*) FROM jobs').pluck().get()).toBe(0);

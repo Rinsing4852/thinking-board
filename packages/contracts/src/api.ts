@@ -1237,6 +1237,9 @@ export interface GameQualityTrends {
 
 /** A short routine links existing schedulers without merging memory scores. */
 export interface DailyPracticePlan {
+  minutes?:number;
+  estimatedMinutes?:number;
+  fixedSession?:boolean;
   learningFocus?: LearningFocusPlan;
   openingKind?: "recall" | "lesson";
   profileId: string;
@@ -1303,4 +1306,16 @@ export interface RecognitionFeedback {
 }
 export interface RecognitionRound {
  id:string;index:number;total:number;position:{fen:string;side:Color}|null;feedback:RecognitionFeedback[];
+}
+
+export interface DefenceRound {
+  revision:string;
+  fen:string;
+  moves:string[];
+  notation:string[];
+  decisions:number;
+  finished:boolean;
+  feedback:string;
+  verdict:'holding'|'uncertain'|'missed';
+  firstMiss?:string;
 }

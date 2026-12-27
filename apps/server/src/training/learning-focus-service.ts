@@ -20,13 +20,13 @@ type Game={identity_key:string|null;result:string;id:string;played_at:string;hea
 type Item={id:string;game_id:string;source_move_id:string;ply:number;fenBefore:string;fenAfter:string;evidence_json:string;due_at:string;chance_loss:number|null;attempts:number;successes:number};
 export class LearningFocusService {
  constructor(private readonly db:SqliteDatabase,private readonly training:V1TrainingService){}
- get(gameDays:number|null=null,requestedControl?:string):LearningFocusPlan {
+ get(gameDays:number|null=null,requestedControl?:string,limit=3):LearningFocusPlan {
   const store=new PersonalPlanStore(this.db);let recommended:LearningFocusPlan;
-  try{recommended=this.compute(gameDays,requestedControl);}catch(error){
+  try{recommended=this.compute(gameDays,requestedControl,undefined,undefined,[],[],undefined,limit);}catch(error){
    const profile=activeProfileId(this.db);if(!profile||!store.has(profile))throw error;
    recommended={...this.compute(),focus:null};
   }
-  return store.present(recommended,(days,control,focusId,cohort,anchors,recall,study)=>this.compute(days,control,focusId,cohort,anchors,recall,study));
+  return store.present(recommended,(days,control,focusId,cohort,anchors,recall,study)=>this.compute(days,control,focusId,cohort,anchors,recall,study,limit));
  }
  choose(profile:string,focusId:string,gameDays:number|null,control:string|undefined,expectedPlanId:string|null,expectedCohort?:string,fromGame=false):LearningFocusPlan {
   if(profile!==activeProfileId(this.db))throw new Error('Your player changed. Reload the learning focus.');
@@ -39,7 +39,7 @@ export class LearningFocusService {
   if(profile!==activeProfileId(this.db))throw new Error('Your player changed. Reload the learning focus.');
   new PersonalPlanStore(this.db).keep(profile,planId,this.compute(gameDays,control));return this.get(gameDays,control);
  }
- private compute(gameDays:number|null=null,requestedControl?:string,preferredFocus?:string,requestedCohort?:string,anchorIds:string[]=[],recallItems:string[]=[],study?:StudyAnchor|null):LearningFocusPlan {
+ private compute(gameDays:number|null=null,requestedControl?:string,preferredFocus?:string,requestedCohort?:string,anchorIds:string[]=[],recallItems:string[]=[],study?:StudyAnchor|null,limit=3):LearningFocusPlan {
   gameDays=parseGameDays(gameDays);const profile=activeProfileId(this.db);
   if(!profile)return {profileId:null,gameDays,timeControl:null,timeControls:[],cohort:null,eligibleGames:0,analysedGames:0,focus:null,message:'Import and analyse some games to find a learning focus.'};
   const reviewedGames=(this.db.prepare(`SELECT g.*,ar.id AS run_id,ar.engine_name,ar.engine_version,ar.depth,ar.multipv,ar.threads,ar.hash_mb,
@@ -130,7 +130,7 @@ export class LearningFocusService {
    const board=positionKey(item.defending?item.fenAfter:item.fenBefore);
    if(boards.has(board)||selected.some(chosen=>chosen.game_id===item.game_id))continue;
    boards.add(board);selected.push(item);
-   if(selected.length===3)break;
+   if(selected.length===limit)break;
   }
   const sources=top?[...top.unique].sort((a,b)=>b.game.played_at.localeCompare(a.game.played_at)).slice(0,5):[];
   const example=sources[0];
@@ -144,12 +144,12 @@ export class LearningFocusService {
   return {profileId:profile,gameDays,timeControl:control,timeControls:controls,cohort,eligibleGames:eligible.length-excluded,analysedGames:games.length,focus,
     message:!focus&&excluded?`${excluded} games still need mate verification. No verified focus yet.`:focus?'Based on verified tactical exercises in up to 100 recent analysed games. Other weaknesses may be unclassified.':'No verified tactical pattern is available in this evidence window. This is not proof of mistake-free play.'};
  }
- start(profileId:string,focusId:string,gameDays:number|null=null,control?:string):TrainingSessionResponse{
+ start(profileId:string,focusId:string,gameDays:number|null=null,control?:string,limit=3):TrainingSessionResponse{
   if(profileId!==activeProfileId(this.db))throw new Error('Your player changed. Reload the learning focus.');
   const active=this.training.activeSession();if(active){linkFocusRound(this.db,profileId,active);return {...active,message:'Resume your existing practice first; the new focus can follow.'};}
-  const plan=this.get(gameDays,control);
+  const plan=this.get(gameDays,control,limit);
   if(plan.focus?.id!==focusId||!plan.focus.itemIds.length)throw new Error('This focus changed or no positions are due. Refresh the plan.');
-  const session=this.training.createSession(3,plan.gameDays,plan.focus.itemIds);
+  const session=this.training.createSession(limit,plan.gameDays,plan.focus.itemIds);
   linkFocusRound(this.db,profileId,session);
   return session;
  }

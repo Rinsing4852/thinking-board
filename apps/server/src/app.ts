@@ -1,3 +1,4 @@
+import { DefencePractice } from './games/defence-round.js';
 import { AnalysisSchedule } from './jobs/analysis-schedule.js';
 import {mateLimit,saveMateLimit} from './training/mate-preference.js';
 import {FocusRecognitionService,recognitionSummary} from "./training/focus-recognition.js";
@@ -144,6 +145,11 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     try{return dailyPractice.get(parseGameDays((request.query as {gameDays?:unknown}).gameDays));}
     catch(error){return reply.code(400).send({error:error instanceof Error?error.message:"Could not load your plan"});}
   });
+  app.post('/api/v1/practice/daily/duration',async(request,reply)=>{
+    const body=request.body as {profileId:string;minutes:number;gameDays?:unknown};
+    try{return dailyPractice.setMinutes(body.profileId,body.minutes,parseGameDays(body.gameDays));}
+    catch(error){return reply.code(400).send({error:error instanceof Error?error.message:'Could not change duration'});}
+  });
   app.post("/api/v1/practice/daily/start",async(request,reply)=>{
     try{const body=request.body as {profileId?:unknown;gameDays?:unknown};
       return dailyPractice.start(requiredString(body?.profileId,"Player"),parseGameDays(body?.gameDays));}
@@ -160,6 +166,15 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     openingAnalysis, config.acceptableToleranceCp);
   const openingGames = new OpeningGameService(database.connection, openingPreparation);
   const gameReplay=new GameReplayService(database.connection,openingGames,openingReviews,config.acceptableToleranceCp);
+  const defence=new DefencePractice(database.connection,gameReplay,openingAnalysis,config.meaningfulLossCp);
+  app.post('/api/v1/games/:gameId/defence',{schema:{body:{type:'object',additionalProperties:false,
+    required:['action','snapshotId','checkpointId'],properties:{
+      action:{enum:['open','move','restart']},snapshotId:{type:'string',maxLength:100},checkpointId:{type:'string',maxLength:150},
+      revision:{type:'string',maxLength:100},move:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'}
+    }}}},async(request,reply)=>{
+      try{return await defence.act((request.params as {gameId:string}).gameId,request.body as Parameters<DefencePractice['act']>[1]);}
+      catch(error){return reply.code(400).send({error:error instanceof Error?error.message:'Could not play this defence.'});}
+    });
   app.post('/api/v1/games/practice/selection',{schema:{body:{type:'object',additionalProperties:false,required:['type'],properties:{
     type:{enum:['all','blunder','mistake','inaccuracy','attacking','defending','fork','capture','mates','prevent_mate','opening']},source:{enum:['all','lichess','chesscom','pgn']},
     includeReviewed:{type:'boolean'},maxMateIn:{type:'integer',minimum:1,maximum:4}}}}},async(request,reply)=>{
@@ -956,7 +971,11 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     activeProfileId: activeProfileId(database.connection),
     maxMateIn: mateLimit(database.connection,activeProfileId(database.connection)??''),
     profiles: database.connection.prepare(`
-      SELECT id, display_name AS displayName FROM player_profiles ORDER BY created_at
+      SELECT p.id, p.display_name AS displayName,
+        (SELECT COUNT(*) FROM games g WHERE g.profile_id=p.id) AS gameCount,
+        EXISTS(SELECT 1 FROM lichess_connections l WHERE l.profile_id=p.id) AS lichess,
+        EXISTS(SELECT 1 FROM chesscom_connections c WHERE c.profile_id=p.id) AS chesscom
+      FROM player_profiles p ORDER BY p.created_at,p.rowid
     `).all(),
   }));
 

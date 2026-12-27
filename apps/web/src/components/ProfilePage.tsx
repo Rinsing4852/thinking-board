@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {ChessComConnectionResponse,LichessConnectionResponse} from '../../../../packages/contracts/src/api';
 import {get,post} from '../api';
 
-type Profiles={maxMateIn:number;activeProfileId:string|null;profiles:Array<{id:string;displayName:string}>};
+type Profiles={maxMateIn:number;activeProfileId:string|null;profiles:Array<{id:string;displayName:string;gameCount:number;lichess:number;chesscom:number}>};
 type Connections={lichess:LichessConnectionResponse;chesscom:ChessComConnectionResponse};
 
 export function ProfilePage({onProfileChanged,onAccountsChanged,onImport}:{onProfileChanged:()=>void;onAccountsChanged:()=>void;onImport:()=>void}){
@@ -34,6 +34,7 @@ export function ProfilePage({onProfileChanged,onAccountsChanged,onImport}:{onPro
   }catch(problem){if(version===generation.current)setError(problem instanceof Error?problem.message:'Could not save the username.');}
   finally{if(version===generation.current)setBusy(false);}
  };
+ const currentPlayer=profiles?.profiles.find(p=>p.id===profiles.activeProfileId);
  return <section className="profile-page" aria-label="Player profile">
   <div className="page-heading"><h1>Profile</h1><p>Link your playing accounts to keep games and practice together.</p></div>
   {!profiles&&!error&&<p role="status">Loading your profile…</p>}
@@ -44,8 +45,9 @@ export function ProfilePage({onProfileChanged,onAccountsChanged,onImport}:{onPro
      try{await post(`/api/v1/profiles/${event.target.value}/activate`,{},request.current?.signal);if(version===generation.current)onProfileChanged();}
      catch(problem){if(version===generation.current)setError(problem instanceof Error?problem.message:'Could not change player.');}
      finally{if(version===generation.current)setBusy(false);}
-    }}>{profiles.profiles.map(player=><option key={player.id} value={player.id}>{player.displayName}</option>)}</select></label>
-    <p>Each player has a separate library and practice history.</p>
+    }}>{profiles.profiles.map((player,index)=><option key={player.id} value={player.id}>Library {index+1} · {player.displayName} · {player.gameCount} {player.gameCount===1?'game':'games'}</option>)}</select></label>
+     {currentPlayer&&<p>{currentPlayer.gameCount} saved {currentPlayer.gameCount===1?'game':'games'}{currentPlayer.lichess?' · Lichess':''}{currentPlayer.chesscom?' · Chess.com':''}</p>}
+    {profiles.profiles.length>1&&<small>Each library has its own analysis schedule and practice history.</small>}
    </section>
    <div className="profile-accounts">{(['lichess','chesscom'] as const).map(provider=>{
     const label=provider==='lichess'?'Lichess':'Chess.com',connection=connections[provider];
@@ -57,7 +59,7 @@ export function ProfilePage({onProfileChanged,onAccountsChanged,onImport}:{onPro
     </section>;
    })}</div>
    <button className="secondary" onClick={onImport}>Import games from linked accounts</button>
-   {profiles.activeProfileId&&<AnalysisSettings key={profiles.activeProfileId} profileId={profiles.activeProfileId}/>}
+   {profiles.activeProfileId&&<AnalysisSettings key={profiles.activeProfileId} profileId={profiles.activeProfileId} library={profiles.profiles.findIndex(p=>p.id===profiles.activeProfileId)+1}/>}
    <section className="panel mate-default">
      <h2>Mate training</h2>
      <label>Default maximum mate length

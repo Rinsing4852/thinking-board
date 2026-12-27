@@ -57,3 +57,29 @@ For rollback, restore matching server and web builds together. No learner data n
 **LR09, LR10, LR11 and LR12.** The learner wants current game evidence without requesting a batch each day. Treat saving a daily time as an explicit standing request for that profile’s imported games without complete reports. Default to off. Use the existing local Stockfish queue, saved reports and Progress comparisons. The schedule does not fetch games, replace complete reports, change practice history or combine unlike cohorts.
 
 A first batch can consume substantial CPU. The server checks the saved local time every 30 seconds and can catch up later the same day. Turning it off prevents future batches and leaves existing work alone. Check persistence, duplicate prevention, daylight-saving time, report coverage and refresh with Progress open. Monitor report coverage and analysis failures separately from changes in serious errors per 100 comparable moves. Keep this opt-in workflow only if it reduces missing reports without requiring routine reanalysis.
+
+## Scheduled analysis, time budgets and defensive play
+
+### Reliable player selection and checks · LR09–12
+
+A learner with two similarly named local profiles needs to know which games a schedule covers. Both provider connections already import by profile ID. Keep the serial worker and separate libraries. Show library number, saved game count and connected providers in Profile. Use an explicit enable switch, a time in the saved zone and Save. Show the next local date and identify the latest scheduled job separately from manual analysis. The schedule covers missing reports across all imported sources in that library. It does not initiate provider sync. The first run can use substantial CPU.
+
+**Decision** — Keep the per-player opt-in. Test a restart with an inactive scheduled player and a namesake active, stale profile saves, a repeated hour, same-day rescheduling, pending manual work and Progress refresh. Do not merge players automatically. A failure in one check should leave other players’ checks available. Verify the picker on a physical iPhone and check one unattended batch on the installed server after updating.
+
+### One adaptive Today plan · LR01, LR02, LR08–11
+
+The existing short queue cannot reflect available time. Retain it as the default and allow a per-player budget of 15, 30, 45 or 60 minutes before starting. Prioritise verified game decisions and preserve focus selection, recall priority, opening pacing and due dates. Reserve roughly a quarter of time for openings with a due focus, otherwise up to two fifths, then reuse unneeded time in either direction. Do not extend the session with early repeats.
+
+Estimate from recent response times with a feedback allowance. With fewer than five usable observations, start at 150 seconds per game decision and 45 seconds per opening response. Exclude very short or long outliers. Estimates cannot account for every pause, retry or lesson. Lock the plan once underway. The existing blind recognition exercise stays optional and outside these estimates.
+
+**Decision** — Pilot budgets without a countdown. Check stable counts, game-first order, persistence and no extra review credit. Compare estimated and actual active time over ten sessions with enough due work. Aim for eight within 20%. Check unaided recall after seven days, novel decisions and quiet-position false alarms separately before tuning allocations.
+
+### Play on from a defensive decision · LR03–05, LR08, LR09, LR11, LR13
+
+A single correct answer can hide a missed follow-up. From an engine-marked defensive checkpoint in a saved game, offer up to three learner turns against the existing local Stockfish service. Return to the original board before the mistake. Use SEE → CANDIDATES → CHECK each turn. Compare the chosen move against the leading root line, then check the opponent’s response from the opposite perspective. Use the configured meaningful evaluation loss threshold. Shallow or conflicting evidence can yield uncertainty. The outcome describes this short exercise only. A bounded search can miss tactics.
+
+**Decision** — Keep this pilot inside game review. Reuse chess.js, the existing node budget and one board. Store one resumable line per player, game, saved snapshot and decision in local app state. Restart replaces that practice line only. No game insert, rating, scheduler credit or review completion. No external engine, subscription or new schema. The search may contend with opening analysis. Test a forced mate, a safe line, pause, reload and restart. A Stockfish 18 check on a synthetic position after 1.f3 e5 caught 2.g4 Qh4# and completed three defensive decisions after 2.e4. This validates an example, not learning benefit.
+
+Before expanding, audit positions from both colours and compare against one-move review at equal time. Track first attempts on unfamiliar defences after seven days, missed threats per opportunity and mistakes plus blunders per 100 own moves in later comparable games. Separate platform, colour, time control and engine settings, and show sample sizes, rating ranges and missing analysis. Keep the pilot only if the extra effort helps later decisions.
+
+Rollback uses matching web and server builds. Disable new scheduling first if desired. Keep existing databases and backups, including all original game, review, opening and training records.

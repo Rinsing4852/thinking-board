@@ -2,6 +2,7 @@ import {conciseExplanation,tacticalExample,tacticalLesson} from '../../../../pac
 import { useEffect,useRef,useState } from "react";
 import type { GameReplayAction,GameReplayResponse } from "../../../../packages/contracts/src/api";
 import { get,post } from "../api";
+import {DefenceBoard} from "./DefenceBoard";
 import { ChessBoard } from "./ChessBoard";
 import { GamePracticeControls } from "./GamePracticeControls";
 import { GameMoveReport,useGameReport } from "./GameMoveReport";
@@ -9,6 +10,7 @@ import { GameMoveReport,useGameReport } from "./GameMoveReport";
 export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,focusedPractice,practiceType,maxMateIn=2,lastPosition,onAdvance,onOpenFullGame,onEndRound,onTrain}:{gameId:string;refreshToken?:number;onRefreshed?:()=>void;requestedPosition?:{ply:number;requestId:number;checkpointId?:string}|null;focusedPractice?:boolean;practiceType?:string;maxMateIn?:number;lastPosition?:boolean;onAdvance?:(skipped:boolean)=>void;onOpenFullGame?:()=>void;onEndRound?:()=>void;onTrain?:(itemId:string)=>void}) {
   const [data,setData]=useState<GameReplayResponse|null>(null),[busy,setBusy]=useState(false);
   const [error,setError]=useState(""),[needsReload,setNeedsReload]=useState(false);
+  const [sparring,setSparring]=useState<string|null>(null);
   const [walkthrough,setWalkthrough]=useState<{line:number;step:number}|null>(null);
   const pendingRefresh=useRef(false),refreshVersion=useRef(refreshToken);
   const lock=useRef(false),request=useRef<AbortController|null>(null),board=useRef<HTMLDivElement|null>(null);
@@ -80,6 +82,9 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
   const nextPoint=data?.checkpoints.find((point,index)=>point.ply>data.currentPly||(point.ply===data.currentPly&&index>data.checkpoints.findIndex(p=>p.id===data.activeCheckpointId)));
   const practiceControls=data&&!focusedPractice&&<GamePracticeControls key={`${data.snapshotId}-${practiceActive}`} data={data} blocked={blocked}
     onAction={(action,details)=>act(action,details??{},action==='practice_start')}/>;
+  const canDefend=!practiceActive&&!focusedPractice&&point?.kind==='engine'&&point.categories?.includes('defending');
+  const defenceId=canDefend&&data?data.snapshotId+':'+point.id:null;
+  if(defenceId&&sparring===defenceId&&data&&point)return <DefenceBoard key={defenceId} game={data} point={point} close={()=>{setSparring(null);focusBoard();}}/>;
   return <section className="panel game-replay"  aria-label="Saved game replay">
     {focusedPractice&&<div className="game-replay-heading"><div><h3>{focusedPractice?'Practise this decision':'Game review'}</h3></div>
       {data&&<small>Feedback saved {new Date(data.savedAt).toLocaleDateString()}</small>}
@@ -125,6 +130,7 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
           <div className="decision-answer">
           {point?<>
             {data.phase!=='question'&&<span className="eyebrow">{point.label}</span>}
+            {defenceId&&<button className="secondary" disabled={blocked} onClick={()=>setSparring(defenceId)}>Play on against Stockfish · defend</button>}
             {point.reviewedInTraining&&<p>Reviewed in Today practice. This does not count as unaided recall.</p>}
             {point.kind==="opening"&&<p className="review-neutral">A different repertoire move is not automatically a chess mistake.</p>}
             {data.phase==="question"&&<>

@@ -19,6 +19,16 @@ export function DailyPracticePlan({session,refreshToken,gameDays,onOpening,onThi
     load();window.addEventListener('training-completed',load);window.addEventListener('learning-plan-changed',load);
     return()=>{controller.abort();version.current++;window.removeEventListener('training-completed',load);window.removeEventListener('learning-plan-changed',load);};
   },[refreshToken,gameDays,retry]);
+  const changeDuration=async(minutes:number)=>{
+    if(!plan||busy)return;
+    const generation=version.current;
+    setBusy(true);setError('');
+    try{
+      const result=await post<Plan>('/api/v1/practice/daily/duration',{profileId:plan.profileId,minutes,gameDays:plan.gameDays},request.current?.signal);
+      if(generation===version.current)setPlan(result);
+    }catch(problem){if(generation===version.current)setError(problem instanceof Error?problem.message:'Could not update duration');}
+    finally{if(generation===version.current)setBusy(false);}
+  };
   const start=async()=>{
     if(!plan||busy)return;
     if(plan.status==='empty'){if(plan.next==='games')onGames();else onImport();return;}
@@ -39,10 +49,19 @@ export function DailyPracticePlan({session,refreshToken,gameDays,onOpening,onThi
     <h1>Your daily practice</h1>
     {!plan&&!error&&<p role="status">Loading practice…</p>}
     {plan&&<>
+      {plan.status==='ready'&&!plan.fixedSession&&<label>Time available
+        <select value={plan.minutes??0} disabled={busy} onChange={event=>void changeDuration(Number(event.target.value))}>
+          <option value={0}>Usual short plan</option>
+          {[15,30,45,60].map(n=><option key={n} value={n}>{n} minutes</option>)}
+        </select>
+      </label>}
+      {!!plan.estimatedMinutes&&<small>About {plan.estimatedMinutes} min of due practice · no timer</small>}
+      {plan.status==='active'&&!!plan.minutes&&<small>{plan.minutes} min plan · resume at your pace</small>}
       <p>{firstGame?'Bring in a game from Chess.com, Lichess or a PGN. You decide which games to analyse.':plan.status==='completed'?'Your short plan is complete. Anything else today is optional.':plan.message}</p>
       {(plan.openingCount>0||plan.thinkingCount>0)&&<ol className="daily-practice-steps">
-        {plan.openingCount>0&&<li>{plan.openingKind==='lesson'?'Guided opening lesson':'Opening recall'} · {plan.openingCount} {plan.openingCount===1?'position':'positions'}{plan.openingDone?' · finished':''}</li>}
-        {plan.thinkingCount>0&&<li>Game decisions · {plan.thinkingCount} {plan.thinkingCount===1?'exercise':'exercises'}{plan.thinkingDone?' · finished':''}</li>}
+        {(plan.minutes?['games','opening']:['opening','games']).map(part=>part==='games'
+          ?plan.thinkingCount>0&&<li key={part}>Game decisions · {plan.thinkingCount} {plan.thinkingCount===1?'exercise':'exercises'}{plan.thinkingDone?' · finished':''}</li>
+          :plan.openingCount>0&&<li key={part}>{plan.openingKind==='lesson'?'Guided opening lesson':'Opening recall'} · {plan.openingCount} {plan.openingCount===1?'position':'positions'}{plan.openingDone?' · finished':''}</li>)}
       </ol>}
       {plan.status!=='completed'&&<button disabled={busy} onClick={()=>void start()}>{busy?'Starting…':plan.status==='ready'?'Start daily practice':plan.status==='empty'?plan.next==='games'?'Review a game':'Add your first game':plan.next==='opening'?'Resume opening practice':'Continue game practice'}</button>}
       {extra&&<button onClick={()=>onThinking(session)}>Resume extra practice · {session.remainingCount} remaining</button>}

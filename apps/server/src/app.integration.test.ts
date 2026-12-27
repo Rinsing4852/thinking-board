@@ -2748,12 +2748,44 @@ it('checks the saved local time once across a repeated DST hour and feeds schedu
     schedule.tick(new Date('2025-10-26T00:30Z'));
     const status=schedule.status(profileId);
     expect(status.schedule?.queued).toBe(1);
+    expect(status.nextDay).toBeDefined();
     await waitForCompleted(app,(status.job as {id:string}).id);
     expect((await app.inject({method:'GET',url:'/api/v1/game-quality/progress'})).json()).toMatchObject({analyzedGames:1,recent:{games:1}});
+    expect(schedule.status(profileId).batch).toMatchObject({status:'completed',done:1,total:1});
     schedule.tick(new Date('2025-10-26T01:30Z'));
     expect(schedule.status(profileId).schedule?.queued).toBe(1);
+    schedule.configure(profileId,'02:00','Europe/London',new Date('2025-10-26T01:31Z'));
+    schedule.tick(new Date('2025-10-26T02:05Z'));
+    expect(schedule.status(profileId).schedule?.jobId).toBe(status.schedule?.jobId);
     schedule.tick(new Date('2025-10-27T02:30Z'));
     expect(schedule.status(profileId).schedule?.queued).toBe(0);
     expect((await save(null)).json().schedule).toBeNull();
   }finally{db.close();}
+});
+
+it('runs only the opted-in library on restart even when a namesake is active',async()=>{
+  const settings=config(true,false);
+  const original=await buildApp(settings);
+  const {profileId}= (await original.inject({method:'POST',url:'/api/v1/imports/pgn',payload:{pgn:FOOLS_MATE,playerName:'Alice'}})).json();
+  await original.inject({method:'POST',url:'/api/v1/profiles/'+profileId+'/activate'});
+  await original.close();
+  const db=new BetterSqlite3(settings.databasePath);
+  try{
+    db.prepare("INSERT INTO player_profiles VALUES ('namesake','Alice','2020-01-01')").run();
+    db.prepare("UPDATE app_state SET value='namesake' WHERE key='active_profile_id'").run();
+    const schedule=new AnalysisSchedule(db,new GameQualityService(db,settings,new OpeningGameService(db)));
+    schedule.configure(profileId,'00:00','UTC',new Date('2000-01-01T01:00Z'));
+  }finally{db.close();}
+  const app=await buildApp(settings);apps.push(app);
+  const profiles=(await app.inject({method:'GET',url:'/api/v1/profiles'})).json();
+  expect(profiles.activeProfileId).toBe('namesake');
+  expect(profiles.profiles.map((p:{gameCount:number})=>p.gameCount).sort()).toEqual([0,1]);
+  const url='/api/v1/analysis-schedule';
+  expect((await app.inject({method:'GET',url})).json()).toMatchObject({schedule:null,job:null});
+  expect((await app.inject({method:'POST',url,payload:{profileId,time:null,zone:'UTC'}})).statusCode).toBe(409);
+  await app.inject({method:'POST',url:'/api/v1/profiles/'+profileId+'/activate'});
+  const status=(await app.inject({method:'GET',url})).json();
+  expect(status.schedule.queued).toBe(1);
+  await waitForCompleted(app,status.schedule.jobId);
+  expect((await app.inject({method:'GET',url})).json().batch).toMatchObject({status:'completed',done:1});
 });
