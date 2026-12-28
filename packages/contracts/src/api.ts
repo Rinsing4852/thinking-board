@@ -515,6 +515,7 @@ export interface GameOpeningInboxGroup {
 }
 
 export interface GameOpeningInboxResponse {
+  bands?:Array<{name:string;color:Color;range:string;games:number;departures:number;example:string|null}>;
   groups: GameOpeningInboxGroup[];
   totalGroups: number;
   unreviewedGroups: number;
@@ -1216,6 +1217,7 @@ export interface GameQualityReport {
   coach?: GameCoachingReport | null;
 }
 export interface GameQualityWindow {
+  mistakesPer100Moves:number|null;
   games:number; moves:number; accuracy:number|null; goodMovePercent:number|null; blundersPerGame:number|null; mistakesPerGame:number|null;
   inaccuraciesPerGame:number|null; blundersPer100Moves:number|null;
   errorsPer100Moves:number|null; firstMistakeMedian:number|null; firstBlunderMedian:number|null; blunderFreeGames:number;
@@ -1228,7 +1230,34 @@ export interface GameQualitySource {
   firstError:{ply:number;moveNumber:number;san:string;grade:"mistake"|"blunder"}|null;
   practiceItemId:string|null;
 }
+export type WeeklyExample = {
+  comparison:{fen:string;line:string[];cue:string};
+  gameId:string;ply:number;opponent:string;moveNumber:number;color:Color;
+  itemId:string|null;first:'excellent'|'partial'|'incorrect'|'revealed'|null;
+  dueAt:string|null;lastAt:string|null;
+};
+export type WeeklyLesson = {
+  id:string;title:string;habit:string;games:number;previousGames:number;
+  examples:WeeklyExample[];later:null|{games:number;matches:number;color:Color;moves:number;beforeMoves:number;errors:number|null;before:number|null};
+};
+export interface DevelopmentPoint {
+  games:number; moves:number; from:string; to:string; errors:number; blunders:number;
+  rating:number|null; opponent:number|null; rated:number;
+}
+export type SkillStage='Identified'|'Training'|'Improving'|'Under control'|'Maintenance'|'Recurring';
+export interface CoachingSkill {
+  lesson:WeeklyLesson; color:Color; stage:SkillStage; advice:string;
+  games:number;previous:number; lifetime:number;since:number;
+  studiedAt:string|null; solved:number;attempted:number;shown:number;
+  delayed:number;recalled:number; beforeMatches:number; beforeGames:number;
+}
+export interface GameDevelopment {
+  size:number; total:number; missing:number; color:Color|null; history:DevelopmentPoint[];
+  skills:CoachingSkill[]; limited:boolean;
+}
 export interface GameQualityTrends {
+  development?:GameDevelopment;
+  weekly?:{end:number;missing:number;eligible:number;earlier:number;lessons:WeeklyLesson[];limited:boolean};
   platforms:GameSource[]; platform:GameSource|null;
   totalGames:number; analyzedGames:number; excludedGames:number;
   cohorts:Array<{id:string;engine:string;depth:number;ruleVersion:string}>; cohort:string|null;

@@ -111,7 +111,8 @@ export class LearningFocusService {
    const items=allItems.filter(item=>practiceGames.has(item.game_id));
    if(!items.length)return [];
    const unique=[...new Map([...items].sort((a,b)=>(a.chance_loss??0)-(b.chance_loss??0)).map(item=>[item.game_id,item])).values()];
-   const recent=unique.reduce((sum,item)=>sum+Math.exp(-Math.max(0,Date.now()-Date.parse(item.game.played_at))/2592000000),0);
+   // Decay by games played. Simply taking a break cannot change the recommendation.
+   const recent=unique.reduce((sum,item)=>sum+Math.exp(-Math.max(0,eligible.findIndex(g=>g.id===item.game_id))/20),0);
    return [{key,items,allItems,unique,score:recent,severity:unique.reduce((sum,item)=>sum+(item.chance_loss??0),0)/unique.length}];
   }).sort((a,b)=>b.score-a.score||b.severity-a.severity||a.key.localeCompare(b.key));
   const top=preferredFocus?ranked.find(group=>group.key===preferredFocus):ranked[0];

@@ -287,7 +287,7 @@ export function App() {
               <AnalysisStatus key={profileEpoch} refresh={()=>setRefreshToken(n=>n+1)}/>
 
             </div>
-            <GameQualityProgress key={profileEpoch} refreshToken={refreshToken} onOpenGames={()=>navigate("games")} onTrain={trainItem} onOpenGame={(gameId,ply)=>{
+            <GameQualityProgress key={profileEpoch} profileEpoch={profileEpoch} refreshToken={refreshToken} onOpenGames={()=>navigate("games")} onTrain={trainItem} onOpenGame={(gameId,ply)=>{
               setView('games');window.history.pushState(null,'',`#games?game=${encodeURIComponent(gameId)}${ply===undefined?'':`&ply=${ply}`}`);
               setGameReviewFocusToken(value=>value+1);
             }}/>

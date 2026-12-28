@@ -2119,6 +2119,7 @@ describe("vertical slice", () => {
         opening: { status: string; departure: { moveSan: string }; expectedMove: { moveSan: string } };
       }>;
     };
+    expect(inbox.json().bands).toEqual([expect.objectContaining({range:'1–5',games:2,departures:2,color:'white',example:expect.any(String)})]);
     const repeated = body.groups.find((group) => group.opening.status === "player_deviation");
     expect(repeated).toMatchObject({
       occurrenceCount: 2,
@@ -2742,23 +2743,39 @@ it('checks the saved local time once across a repeated DST hour and feeds schedu
   try{
     const schedule=new AnalysisSchedule(db,new GameQualityService(db,settings,new OpeningGameService(db)));
     schedule.configure(profileId,'01:30','Europe/London',new Date('2025-10-25T19:00Z'));
-    schedule.tick(new Date('2025-10-25T20:00Z'));
-    schedule.tick(new Date('2025-10-26T00:29Z'));
+    await schedule.tick(new Date('2025-10-25T20:00Z'));
+    await schedule.tick(new Date('2025-10-26T00:29Z'));
     expect(schedule.status(profileId).job).toBeNull();
-    schedule.tick(new Date('2025-10-26T00:30Z'));
+    await schedule.tick(new Date('2025-10-26T00:30Z'));
     const status=schedule.status(profileId);
     expect(status.schedule?.queued).toBe(1);
     expect(status.nextDay).toBeDefined();
     await waitForCompleted(app,(status.job as {id:string}).id);
     expect((await app.inject({method:'GET',url:'/api/v1/game-quality/progress'})).json()).toMatchObject({analyzedGames:1,recent:{games:1}});
     expect(schedule.status(profileId).batch).toMatchObject({status:'completed',done:1,total:1});
-    schedule.tick(new Date('2025-10-26T01:30Z'));
+    await schedule.tick(new Date('2025-10-26T01:30Z'));
     expect(schedule.status(profileId).schedule?.queued).toBe(1);
     schedule.configure(profileId,'02:00','Europe/London',new Date('2025-10-26T01:31Z'));
-    schedule.tick(new Date('2025-10-26T02:05Z'));
+    await schedule.tick(new Date('2025-10-26T02:05Z'));
     expect(schedule.status(profileId).schedule?.jobId).toBe(status.schedule?.jobId);
-    schedule.tick(new Date('2025-10-27T02:30Z'));
+    await schedule.tick(new Date('2025-10-27T02:30Z'));
     expect(schedule.status(profileId).schedule?.queued).toBe(0);
+    const calls:string[]=[];
+    const synced=new AnalysisSchedule(db,new GameQualityService(db,settings,new OpeningGameService(db)),async(source,id,name)=>{
+      calls.push([source,id,name].join('/'));
+      if(source==='lichess')throw new Error('Offline');
+      return {imported:2,rejected:0};
+    });
+    synced.configure(profileId,'01:00','UTC',new Date('2025-10-27T23:00Z'),{lichess:'Alice',chesscom:'AliceChess'});
+    const check=()=>synced.tick(new Date('2025-10-28T01:00Z'));
+    await Promise.all([check(),check()]);
+    await check();
+    expect(calls).toEqual(['lichess/'+profileId+'/Alice','chesscom/'+profileId+'/AliceChess']);
+    expect(synced.status(profileId).schedule).toMatchObject({syncResults:{lichess:'failed',chesscom:2},queued:0,skipped:1});
+    const cancel= synced.tick(new Date('2025-10-29T01:00Z'));
+    synced.configure(profileId,null,'UTC');
+    await cancel;
+    expect(calls).toHaveLength(3);
     expect((await save(null)).json().schedule).toBeNull();
   }finally{db.close();}
 });

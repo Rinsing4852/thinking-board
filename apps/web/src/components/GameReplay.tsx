@@ -131,7 +131,7 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
           {point?<>
             {data.phase!=='question'&&<span className="eyebrow">{point.label}</span>}
             {defenceId&&<button className="secondary" disabled={blocked} onClick={()=>setSparring(defenceId)}>Play on against Stockfish · defend</button>}
-            {point.reviewedInTraining&&<p>Reviewed in Today practice. This does not count as unaided recall.</p>}
+            {point.reviewedInTraining&&<p>Reviewed in practice. This does not count as unaided recall.</p>}
             {point.kind==="opening"&&<p className="review-neutral">A different repertoire move is not automatically a chess mistake.</p>}
             {data.phase==="question"&&<>
               <div className="answer-actions"><button disabled={blocked} onClick={()=>act("reveal")}>Show answer</button>

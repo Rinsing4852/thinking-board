@@ -69,8 +69,8 @@ export class ChessComImportService {
     } finally { this.importing.delete(profileId); }
   }
 
-  async sync(expected?: ExpectedAccount, automatic = false): Promise<ChessComImportResponse> {
-    const {profileId, row} = this.account(expected);
+  async sync(expected?: ExpectedAccount, automatic = false, scheduledProfile?:string): Promise<ChessComImportResponse> {
+    const {profileId, row} = this.account(expected,scheduledProfile);
     if (automatic && row.last_synced_at && Date.now() - Date.parse(row.last_synced_at) < SYNC_INTERVAL) {
       return {...this.empty(profileId), skipped: 0, checkedMonths: [], connection: this.connectionFor(profileId), message: 'Chess.com was checked recently.'};
     }
@@ -104,8 +104,8 @@ export class ChessComImportService {
     } finally { this.importing.delete(profileId); }
   }
 
-  private account(expected?: ExpectedAccount) {
-    const profileId = ensureActiveProfile(this.db), row = this.row(profileId);
+  private account(expected?: ExpectedAccount, scheduledProfile?:string) {
+    const profileId = scheduledProfile ?? ensureActiveProfile(this.db), row = this.row(profileId);
     if (expected?.profileId !== undefined && expected.profileId !== profileId) throw new Error('Your player changed. Reload the Chess.com connection.');
     if (!row) throw new Error('Connect your Chess.com username first');
     if (expected?.username !== undefined && normalizePlayerName(expected.username) !== normalizePlayerName(row.username)) throw new Error('The connected account changed. Reload the Chess.com connection.');

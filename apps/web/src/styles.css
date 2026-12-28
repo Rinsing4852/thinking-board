@@ -1418,3 +1418,51 @@ footer a {color:var(--lime);text-underline-offset:.2em}
 .today-counts {display:grid;gap:.25rem;margin:.6rem 0 1rem;color:var(--ink-soft);font-size:.9rem}
 .today-counts strong {color:var(--lime)}
 .game-library button[aria-pressed="true"].secondary {border-color:var(--lime);color:var(--lime)}
+
+.weekly-tabs { gap: .5rem; margin-bottom: .8rem; }
+.weekly-tabs button { flex: 1 1 8rem; }
+.weekly-coach, .weekly-practice { overflow-wrap: anywhere; min-width: 0; }
+.weekly-measures { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem; margin-bottom:.5rem; }
+.weekly-measures > div { display:flex; flex-direction:column; gap:.3rem; border:1px solid var(--line); padding:clamp(.4rem,1vw,.9rem); border-radius:10px; font-size:.9rem; }
+.weekly-measures strong { margin-top:auto; font-size:clamp(1.2rem,3vw,1.8rem); }
+.weekly-coach small { color:var(--ink-soft); }
+.weekly-focus { margin:.9rem 0; padding:1rem; background:var(--panel-soft); border-radius:12px; border-left:3px solid var(--lime); }
+.weekly-focus h2 { margin:.45rem 0; }
+.weekly-focus progress { width:100%; accent-color:var(--lime); }
+.weekly-focus label { display:grid; gap:.4rem; margin-top:.7rem; }
+.weekly-focus select { min-width:0; width:100%; }
+.weekly-practice h2 { scroll-margin-top:6rem; }
+.weekly-practice .trainer-layout {align-items:start; grid-template-columns:minmax(0, min(55%,clamp(300px,100dvh - 280px,640px))) minmax(0,1fr);gap:1rem}
+.weekly-practice .training-section {margin-top:.75rem;padding:0}
+.weekly-transfer {border-top:1px solid var(--line); margin-top:.75rem; padding-top:.75rem}
+.weekly-practice .board-column {min-width:0}
+.weekly-practice > .workflow-actions {align-items:center;justify-content:space-between;margin:.35rem 0}
+.weekly-practice .board-toolbar {padding:0 .65rem;flex-direction:row;align-items:center}
+.weekly-practice .board-toolbar span {font-size:.85rem;color:#e9eee9}
+.weekly-practice .answer-actions {gap:.45rem}
+.weekly-practice .feedback > button {margin-bottom:.45rem}
+.weekly-practice .question-card {min-height:0}
+@media(max-width:800px){
+  body:has(.weekly-practice) .site-header {position:static}
+  .weekly-practice h2 {scroll-margin-top:.6rem;font-size:1.25rem;margin-bottom:0}
+  .weekly-practice > .workflow-actions {font-size:.9rem; gap:.15rem}
+  .weekly-practice > .workflow-actions button {flex:0 1 auto;}
+  .weekly-practice .trainer-layout {grid-template-columns:minmax(0,1fr);gap:.6rem}
+  .weekly-practice .question-card {padding:.65rem}
+  .weekly-practice .question-card p {margin:.4rem 0;line-height:1.35}
+  .weekly-practice .ready-step {display:grid;gap:.25rem}
+  .weekly-practice .ready-step button {margin:0}
+  .weekly-practice .training-section {margin-top:.25rem}
+  .weekly-measures > div {font-size:.78rem}
+  .weekly-focus {padding:.75rem}
+}
+
+.development-history {border-block:1px solid var(--line); padding:.35rem 0}
+.development-history label {display:grid;gap:.4rem;max-width:26rem}
+.history-bars {display:flex;align-items:stretch;gap:clamp(2px,.6vw,8px);height:8rem;margin-top:1rem;border-bottom:1px solid var(--line);overflow-x:auto}
+.history-bars button {flex:1 0 18px;padding:0;background:transparent;display:flex;align-items:end;justify-content:center}
+.history-bars button span {width:min(100%,5rem);background:#83ac99;border-radius:5px 5px 0 0}
+.history-bars button[aria-pressed=true] span {background:var(--lime)}
+.history-bars button:focus-visible {outline:2px solid var(--lime);outline-offset:-2px}
+.history-axis {display:flex;justify-content:space-between;color:var(--ink-soft);font-size:.8rem;margin-top:.25rem}
+@media(max-width:620px){.weekly-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-tabs button {font-size:.86rem;padding:.45rem}}

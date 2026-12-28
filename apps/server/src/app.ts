@@ -1,6 +1,6 @@
 import {gameExercises,practiceToday} from './training/practice-progress.js';
 import { DefencePractice } from './games/defence-round.js';
-import { AnalysisSchedule } from './jobs/analysis-schedule.js';
+import { AnalysisSchedule, type Sources } from './jobs/analysis-schedule.js';
 import {mateLimit,saveMateLimit} from './training/mate-preference.js';
 import {FocusRecognitionService,recognitionSummary} from "./training/focus-recognition.js";
 import type { RecognitionAnswer } from "../../../packages/contracts/src/api.js";
@@ -210,8 +210,8 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     catch{return reply.code(404).send({error:"Game not found"});}
   });
   app.get("/api/v1/game-quality/progress",async(request,reply)=>{
-    const query=request.query as {cohort?:string;timeControl?:string;platform?:string};
-    try{return gameQuality.trends(activeProfileId(database.connection)??"",query.cohort,query.timeControl,query.platform);}
+    const query=request.query as {cohort?:string;timeControl?:string;platform?:string;period?:string;size?:string;color?:string};
+    try{return gameQuality.trends(activeProfileId(database.connection)??"",query.cohort,query.timeControl,query.platform,query.period==='week'?Date.now():undefined,Number(query.size??20),query.color);}
     catch(error){return reply.code(400).send({error:error instanceof Error?error.message:"Could not load progress"});}
   });
   const analysis = new AnalysisService(database.connection, config);
@@ -220,9 +220,11 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   analysis.backfillCandidates();
   analysis.backfillV1();
   const worker = new JobWorker(database.connection, analysis);
-  const schedule=new AnalysisSchedule(database.connection,gameQuality);
+  const schedule=new AnalysisSchedule(database.connection,gameQuality,(source,profileId,username)=>
+    source==='lichess'?lichessSync.sync(50,{profileId,username}):chessCom.sync({profileId,username},false,profileId));
+  let checking:Promise<void>|undefined;
   const checkSchedule=()=>{
-    try{schedule.tick();}catch(error){app.log.error(error,'Scheduled analysis check failed');}
+    checking??=schedule.tick().catch(error=>app.log.error(error,'Scheduled analysis check failed')).finally(()=>{checking=undefined;});
   };
   const timer=config.runWorker?setInterval(checkSchedule,30000):null;
   if(config.runWorker){checkSchedule();worker.start();}
@@ -231,12 +233,16 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     return profile?{...schedule.status(profile),available:config.runWorker}:null;
   });
   app.post('/api/v1/analysis-schedule',{schema:{body:{type:'object',additionalProperties:false,
-    required:['profileId','time','zone'],properties:{profileId:{type:'string'},time:{type:['string','null'],maxLength:5},zone:{type:'string',minLength:1,maxLength:80}}}}},
+    required:['profileId','time','zone'],properties:{sources:{type:'object',additionalProperties:false,properties:{
+      lichess:{type:'string',minLength:1,maxLength:30},chesscom:{type:'string',minLength:1,maxLength:50}}},
+      profileId:{type:'string'},time:{type:['string','null'],maxLength:5},zone:{type:'string',minLength:1,maxLength:80}}}}},
     async(request,reply)=>{
-      const {profileId,time,zone}=request.body as {profileId:string;time:string|null;zone:string};
+      const {profileId,time,zone,sources={}}=request.body as {profileId:string;time:string|null;zone:string;sources?:Sources};
       if(profileId!==activeProfileId(database.connection))return reply.code(409).send({error:'Player changed. Reload Profile.'});
       if(time!==null&&!config.runWorker)return reply.code(409).send({error:'The analysis worker is disabled.'});
-      try{schedule.configure(profileId,time,zone);}
+      if(time!==null&&((sources.lichess&&sources.lichess!==lichessSync.connection().username)||
+        (sources.chesscom&&sources.chesscom!==chessCom.connection().username)))return reply.code(409).send({error:'Account changed. Reload Profile.'});
+      try{schedule.configure(profileId,time,zone,new Date(),sources);}
       catch{return reply.code(400).send({error:'Choose a valid time and time zone.'});}
       return {...schedule.status(profileId),available:config.runWorker};
     });
@@ -1205,6 +1211,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
 
   app.addHook("onClose", async () => {
     if(timer)clearInterval(timer);
+    await checking;
     if (config.runWorker) await worker.close();
     else await analysis.close();
     await candidateTraining.close();

@@ -1,3 +1,4 @@
+import {studyPlan} from '../opening-coach';
 import { Chess } from "chess.js";
 import { useEffect, useRef, useState } from "react";
 import type { OpeningStudyDiscoveryResponse, OpeningStudyGame, OpeningStudyResponse, OpeningStudyQuizAction, OpeningMoveQuality } from "../../../../packages/contracts/src/api";
@@ -110,6 +111,7 @@ export function OpeningModelGameStudy({repertoireId,lineId,savedPly,onBack}:{rep
   const replay=data?.replay;
   const current=replay&&replay.currentPly>0?replay.moves[replay.currentPly-1]:null;
   const fen=replay?(current?.fenAfter??replay.initialFen):data?.fen;
+  const plan=data&&replay&&!quiz?studyPlan(replay,data.learnerColor):null;
   return <section className={`opening-model-study${quiz?" opening-study-guessing":""}${replay||quiz?" opening-study-replaying":""}`} aria-label="Model-game study">
     <div className="panel opening-workspace-heading">
       <div><span className="eyebrow">Understand the continuation</span><h2>Study a game from here</h2>
@@ -165,6 +167,10 @@ export function OpeningModelGameStudy({repertoireId,lineId,savedPly,onBack}:{rep
               <button disabled={busy||needsReload||replay.currentPly===replay.moves.length} onClick={()=>choose(replay.game.id,replay.currentPly+1)}>Next move</button>
             </div>
             <p>{current?`Last played: ${current.moveNumber}${current.moverColor==="white"?".":"..."}${current.san}`:"Initial game position"}</p>
+            {plan&&<details key={replay.game.id}><summary>Study a plan from the matched position</summary>
+              <p>{plan.question}</p><p>Played in this game · {plan.move} · {plan.facts}</p>
+              <button className="secondary" disabled={busy||needsReload} onClick={()=>choose(replay.game.id,plan.ply-1)}>Go to the decision</button>
+            </details>}
             {current?.comment?<div className="opening-study-note"><strong>Imported annotation · {replay.game.source}</strong><p>{current.comment}</p></div>
               :<p className="opening-coverage-note">No game annotation here.</p>}
             {replay.currentPly===replay.moves.length&&<p role="status">End of game · {replay.game.result}. You can step back or choose another example.</p>}

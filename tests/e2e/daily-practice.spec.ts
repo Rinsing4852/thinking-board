@@ -72,8 +72,8 @@ test('[G3_REVIEW_LINK_UI] starts a short daily plan, resumes its opening queue a
   const jump=await page.request.post(`/api/v1/games/${game.id}/replay`,{data:{snapshotId:review.snapshotId,version:review.version,action:'jump',ply:trained[0].ply,checkpointId:trained[0].id}});
   expect(jump.ok()).toBeTruthy();
   await page.goto(`/#games?game=${game.id}`);
-  await expect(page.getByRole('region',{name:'Saved game replay',exact:true})).toContainText('Reviewed in Today practice. This does not count as unaided recall.');
-  await page.reload();await expect(page.getByRole('region',{name:'Saved game replay',exact:true})).toContainText('Reviewed in Today practice.');
+  await expect(page.getByRole('region',{name:'Saved game replay',exact:true})).toContainText('Reviewed in practice. This does not count as unaided recall.');
+  await page.reload();await expect(page.getByRole('region',{name:'Saved game replay',exact:true})).toContainText('Reviewed in practice.');
 
  }finally{for(const r of others)await page.request.patch(`/api/v1/openings/repertoires/${r.id}/archive`,{data:{archived:false}});}
 });

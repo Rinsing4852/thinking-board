@@ -71,8 +71,9 @@ export class LichessSyncService {
     return this.connectionFor(profileId);
   }
 
-  async sync(maxGames = 50): Promise<LichessSyncResponse> {
-    const profileId = ensureActiveProfile(this.db);
+  async sync(maxGames = 50, scheduled?:{profileId:string;username:string}): Promise<LichessSyncResponse> {
+    const profileId = scheduled?.profileId ?? ensureActiveProfile(this.db);
+    if(scheduled && this.row(profileId)?.username!==scheduled.username)throw new Error("Connected account changed");
     if(this.syncing.has(profileId))throw new Error("A sync is already running for this player.");
     this.syncing.add(profileId);
     try { return await this.syncProfile(profileId,maxGames); }

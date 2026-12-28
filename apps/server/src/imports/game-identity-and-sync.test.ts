@@ -91,3 +91,17 @@ describe("connection profile ownership",()=>{
   expect(service.connection().connected).toBe(false);
  });
 });
+
+it('syncs Lichess into the scheduled library while another player is using the app',async()=>{
+  const {db,imports}=setup(),remote=provider(),service=new LichessSyncService(db,imports,undefined,remote.fetcher);
+  await service.connect('Alice');
+  const profileId=String(db.prepare("SELECT value FROM app_state WHERE key='active_profile_id'").pluck().get());
+  db.prepare("INSERT INTO player_profiles(id,display_name,created_at) VALUES ('other','Other','2026-10-31')").run();
+  db.prepare("UPDATE app_state SET value='other' WHERE key='active_profile_id'").run();
+  remote.set([pgn()]);
+  await expect(service.sync(50,{profileId,username:'Wrong'})).rejects.toThrow('account changed');
+  expect(remote.urls).toHaveLength(0);
+  expect((await service.sync(50,{profileId,username:'Alice'})).imported).toBe(1);
+  expect(db.prepare('SELECT profile_id FROM games').pluck().get()).toBe(profileId);
+  expect(service.connection().connected).toBe(false);
+});

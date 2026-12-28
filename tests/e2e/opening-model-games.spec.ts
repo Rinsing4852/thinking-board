@@ -40,6 +40,8 @@ test("uses the supplied move numbers and side in custom-start study games",async
   const study=page.getByRole("region",{name:"Model-game study",exact:true});
   await study.locator(".opening-study-candidate").filter({hasText:"Custom numbering fixture"}).getByRole("button",{name:"Study this game",exact:true}).click();
   await expect(study.getByText("Last played: 5.Bg5",{exact:true})).toBeVisible();
+  await study.getByText("Study a plan from the matched position").click();
+  await expect(study.getByText(/Played in this game · 5…O-O/)).toBeVisible();
   await study.getByRole("button",{name:"Previous move",exact:true}).click();
   await expect(study.getByText("Last played: 4...Be7",{exact:true})).toBeVisible();
   await study.getByRole("button",{name:"Jump to match",exact:true}).click();

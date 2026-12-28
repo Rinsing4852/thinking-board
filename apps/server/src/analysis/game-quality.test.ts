@@ -103,6 +103,16 @@ describe("shared move quality",()=>{
    const alice=db.prepare("SELECT id FROM player_profiles WHERE display_name='Alice'").pluck().get() as string;
    const result=service.trends(alice);
    expect(result).toMatchObject({totalGames:42,analyzedGames:42,recent:{games:20,accuracy:100,goodMovePercent:100,blunderFreeGames:20},previous:{games:20,goodMovePercent:0,blunderFreeGames:0}});
+   const fifty=service.trends(alice,undefined,'rapid','pgn',undefined,50);
+   expect(fifty).toMatchObject({recent:{games:42},previous:{games:0},development:{total:42,size:50}});
+   expect(fifty.development!.history.reduce((n,b)=>n+b.games,0)).toBe(42);
+   expect(fifty.development!.history[0]!.errors).toBeGreaterThan(fifty.development!.history.at(-1)!.errors);
+   expect(service.trends(alice,undefined,'rapid','pgn',undefined,100,'black').recent.games).toBe(0);
+   expect(()=>service.trends(alice,undefined,undefined,undefined,undefined,40)).toThrow('Choose 20');
+   const weekly=service.trends(alice,undefined,'rapid','pgn',Date.UTC(2026,1,11,12));
+   expect(weekly.sources.recent.map(g=>g.black)).toEqual(Array.from({length:7},(_,i)=>'Opponent '+(42-i)));
+   expect(weekly.sources.previous.map(g=>g.black)).toEqual(Array.from({length:7},(_,i)=>'Opponent '+(35-i)));
+   expect(service.trends(alice,undefined,'rapid','pgn',Date.UTC(2026,1,19))).toMatchObject({recent:{games:0},previous:{games:6}});
    expect(result.previous.accuracy).toBeLessThan(result.recent.accuracy!);
    expect(result.sources.recent.map(g=>g.black)).toEqual(Array.from({length:20},(_,i)=>`Opponent ${42-i}`));
    expect(result.sources.previous.map(g=>g.black)).toEqual(Array.from({length:20},(_,i)=>`Opponent ${22-i}`));

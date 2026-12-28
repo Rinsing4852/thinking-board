@@ -29,6 +29,10 @@ test('[G1_PATTERNS] bounds pattern rows and expands one pattern without losing t
  await ownGames(page,`patterns ${info.project.name}`);await page.goto('/#games?view=patterns');
  const inbox=page.getByRole('region',{name:'Opening follow-ups across games',exact:true});
  await expect(inbox.locator('.opening-inbox-item')).toHaveCount(3);
+ await inbox.getByText('Where you left your lines').click();
+ await expect(inbox.getByText('5/5',{exact:true})).toBeVisible();
+ await expect(inbox.getByRole('button',{name:'See example'})).toBeVisible();
+ await inbox.getByText('Where you left your lines').click();
  await expect(page.getByRole('grid',{name:'Game replay board',exact:true})).toBeHidden();
  await expect(inbox.getByRole('button',{name:'Inspect latest game',exact:true})).toBeHidden();
  await inbox.getByRole('button',{name:'Review pattern',exact:true}).first().click();

@@ -1,3 +1,5 @@
+import {gameDevelopment} from '../games/game-development.js';
+import {weeklyLessons} from '../games/weekly-lessons.js';
 import { createHash } from "node:crypto";
 import { Chess } from "chess.js";
 import {gameSource} from '../games/game-source.js';
@@ -39,6 +41,7 @@ export function qualityWindow(rows:Array<{side:GameQualitySide;moves:GameQuality
   return {games:rows.length,moves:moves.length,accuracy:ruleVersion==="chances-v1"?sideSummary(moves,moves,"chances-v1").accuracy:rows.some(r=>r.side.accuracy!==null)?round(rows.reduce((sum,r)=>sum+(r.side.accuracy??0),0)/rows.filter(r=>r.side.accuracy!==null).length):null,goodMovePercent:moves.length?round(100*(summary.counts.best+summary.counts.good)/moves.length):null,
     blundersPerGame:rows.length?round(summary.counts.blunder/rows.length):null,mistakesPerGame:rows.length?round(summary.counts.mistake/rows.length):null,
     inaccuraciesPerGame:rows.length?round(summary.counts.inaccuracy/rows.length):null,
+    mistakesPer100Moves:summary.moves?round(100*summary.counts.mistake/summary.moves):null,
     blundersPer100Moves:summary.moves?round(100*summary.counts.blunder/summary.moves):null,
     errorsPer100Moves:summary.errorsPer100Moves,firstMistakeMedian:median(rows.flatMap(r=>r.side.firstMistake===null?[]:[r.side.firstMistake])),
     firstBlunderMedian:median(rows.flatMap(r=>r.side.firstBlunder===null?[]:[r.side.firstBlunder])),blunderFreeGames:rows.filter(r=>r.side.counts.blunder===0).length,
@@ -122,7 +125,10 @@ export class GameQualityService {
       return {id:jobId,queued:pending.length,alreadyQueued,alreadyAnalyzed};
     })();
   }
-  trends(profileId:string,requestedCohort?:string,requestedControl?:string,requestedSource?:string):GameQualityTrends {
+  trends(profileId:string,requestedCohort?:string,requestedControl?:string,requestedSource?:string,weekEnd?:number,size=20,color?:string):GameQualityTrends {
+    if(![20,50,100].includes(size))throw new Error('Choose 20, 50 or 100 games');
+    if(color!==undefined&&color!=='white'&&color!=='black')throw new Error('Choose White or Black');
+    if(weekEnd!==undefined)size=20;
     const games=this.db.prepare("SELECT * FROM games WHERE profile_id=? ORDER BY played_at DESC,created_at DESC,id").all(profileId) as Game[];
     const available=games.flatMap(game=>{const run=this.run(game.id);return run?[{game,run,cohort:cohort(run),timeControl:timeControl(game.headers_json)}]:[];});
     const cohorts=[...new Map(available.map(r=>[r.cohort,{id:r.cohort,engine:r.run.engine_name,depth:r.run.depth,ruleVersion:r.run.rule_version}])).values()];
@@ -131,13 +137,23 @@ export class GameQualityService {
     const same=available.filter(r=>r.cohort===chosen);
     const eligible=same.filter(({game})=>game.played_at&&Number.isFinite(Date.parse(game.played_at))&&Date.parse(game.played_at)<=Date.now()&&game.result!=="*"&&game.initial_fen===new Chess().fen()&&Boolean(this.db.prepare("SELECT 1 FROM moves WHERE game_id=? AND mover_color=? LIMIT 1").get(game.id,game.player_color)));
     const timeControls=[...new Set(eligible.map(r=>r.timeControl))].sort();
-    const control=requestedControl??(timeControls.includes("rapid")?"rapid":timeControls[0]??null);
+    const control=requestedControl??(weekEnd!==undefined?eligible[0]?.timeControl:null)??(timeControls.includes("rapid")?"rapid":timeControls[0]??null);
     if(requestedControl&&!timeControls.includes(requestedControl))throw new Error("No comparable games for this time control");
     const scoped=eligible.filter(r=>r.timeControl===control);
     const platforms=[...new Set(scoped.map(r=>gameSource(r.game.identity_key,r.game.headers_json)))].sort();
     const platform=requestedSource??(scoped[0]?gameSource(scoped[0].game.identity_key,scoped[0].game.headers_json):null);
     if(requestedSource&&!platforms.includes(requestedSource as typeof platforms[number]))throw new Error('No comparable games for this playing platform');
-    const selected=scoped.filter(r=>gameSource(r.game.identity_key,r.game.headers_json)===platform).slice(0,40);
+    const comparable=scoped.filter(r=>gameSource(r.game.identity_key,r.game.headers_json)===platform&&(!color||r.game.player_color===color));
+    // Bound report work even for high-volume libraries. Never fill a sparse week with older games.
+    const week=7*86400000;
+    const window=(end:number)=>comparable.filter(({game})=>{
+      const played=Date.parse(game.played_at!);
+      return played>end-week&&played<=end;
+    });
+    const recent=weekEnd===undefined?comparable.slice(0,size):window(weekEnd);
+    const previous=weekEnd===undefined?comparable.slice(size,2*size):window(weekEnd-week);
+    const split=Math.min(recent.length,size);
+    const selected=[...recent.slice(0,size),...previous.slice(0,size)];
     const rows=selected.map(({game})=>{
       const report=this.report(game.id,profileId,false)!;
       return {side:report[report.playerColor],moves:report.moves.filter(m=>m.color===report.playerColor)};
@@ -155,6 +171,33 @@ export class GameQualityService {
         accuracy:row.side.accuracy,blunders:row.side.counts.blunder,mistakes:row.side.counts.mistake,
         firstError:first?{ply:first.ply,moveNumber:first.moveNumber,san:first.san,grade:first.grade as 'mistake'|'blunder'}:null,practiceItemId:practice??null};
     });
-    return {platforms,platform:platform as GameQualityTrends['platform'],sources:{recent:sources.slice(0,20),previous:sources.slice(20,40)},totalGames:games.length,analyzedGames:available.length,excludedGames:same.length-eligible.length,cohorts,cohort:chosen,timeControls,timeControl:control,recent:qualityWindow(rows.slice(0,20),same[0]?.run.rule_version),previous:qualityWindow(rows.slice(20,40),same[0]?.run.rule_version)};
+    let weekly:GameQualityTrends['weekly'];
+    let development:GameQualityTrends['development'];
+    const end=weekEnd??Date.now();
+    const reported=new Set(available.map(row=>row.game.id));
+      const missing=games.filter(game=>{
+        if(!game.played_at||game.result==='*'||reported.has(game.id)||game.initial_fen!==new Chess().fen())return false;
+        const played=Date.parse(game.played_at);
+        return (weekEnd===undefined||played>end-week)&&played<=end&&(!color||game.player_color===color)&&(!control||timeControl(game.headers_json)===control)
+          &&(!platform||gameSource(game.identity_key,game.headers_json)===platform);
+      }).length;
+    if(weekEnd!==undefined){
+      weekly={end:weekEnd,eligible:recent.length,earlier:previous.length,missing,
+        ...weeklyLessons(this.db,profileId,selected.map(({game,run},index)=>({
+          game:{...game,played_at:game.played_at!},source:sources[index]!,
+          runId:this.currentRun(game.id)===run.id?run.id:null,recent:index<split
+        })))};
+    }else{
+      development=gameDevelopment(this.db,profileId,comparable.map(({game,run})=>({
+        id:game.id,run:run.id,current:this.currentRun(game.id)===run.id,date:game.played_at!,color:game.player_color,
+        headers:game.headers_json,opponent:game.player_color==='white'?game.black_name:game.white_name
+      })),size,color??null,missing);
+    }
+    return {...(development?{development}:{}),platforms,platform:platform as GameQualityTrends['platform'],...(weekly?{weekly}:{}),
+      sources:{recent:sources.slice(0,split),previous:sources.slice(split)},
+      totalGames:games.length,analyzedGames:available.length,excludedGames:same.length-eligible.length,
+      cohorts,cohort:chosen,timeControls,timeControl:control,
+      recent:qualityWindow(rows.slice(0,split),same[0]?.run.rule_version),
+      previous:qualityWindow(rows.slice(split),same[0]?.run.rule_version)};
   }
 }

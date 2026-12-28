@@ -136,6 +136,17 @@ describe("Chess.com own-game imports", () => {
 describe('Chess.com recent sync', () => {
   beforeEach(() => { vi.useFakeTimers({toFake: ['Date']}); vi.setSystemTime(new Date('2026-11-22T12:00:00Z')); });
 
+  it('uses the scheduled Chess.com library without changing the active player',async()=>{
+    const {db,service}=setup();
+    const {profileId}=await service.connect('Alice');
+    db.prepare("INSERT INTO player_profiles(id,display_name,created_at) VALUES ('other','Other','2026-10-31')").run();
+    setActiveProfile(db,'other');
+    await expect(service.sync({profileId,username:'Wrong'},false,profileId)).rejects.toThrow('account changed');
+    expect((await service.sync({profileId,username:'Alice'},false,profileId)).imported).toBeGreaterThan(0);
+    expect(db.prepare('SELECT DISTINCT profile_id FROM games').pluck().all()).toEqual([profileId]);
+    expect(service.connection().profileId).toBe('other');
+  });
+
   it('catches October to November rollover, preserves analysis/attempts/schedules and persists freshness independently of manual imports', async () => {
     const {db, imports, service, fetcher, urls, setMonth} = setup();
     await service.connect('Alice'); await service.importMonth('2026-10');

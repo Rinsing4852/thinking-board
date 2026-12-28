@@ -1,3 +1,5 @@
+import {GameQualityService} from '../analysis/game-quality-service.js';
+import {OpeningGameService} from '../openings/opening-game-service.js';
 import {saveMateLimit} from './mate-preference.js';
 import {AttemptLifecycle} from './attempt-lifecycle.js';
 import {TrainingService} from './training-service.js';
@@ -320,4 +322,30 @@ it('filters new manual tactical selections and due counts without changing store
  expect(training!.nextPunish('due').kind).not.toBe('empty');
  expect(training!.dashboard().practice!.available).toBe(available);
  expect(f.sql.prepare('SELECT * FROM review_states ORDER BY item_id').all()).toEqual(before);
+});
+
+it('weekly coaching follows later games separately from answers and retains the prior lesson',async()=>{
+ const f=await fixture();
+ const quality=new GameQualityService(f.sql,loadConfig(),new OpeningGameService(f.sql));
+ const report=(day:string)=>quality.trends(f.profile,undefined,'rapid','pgn',Date.parse(day)).weekly!;
+ const lesson=report('2026-11-01').lessons[0]!;
+ expect(lesson).toMatchObject({id:'defend:forced_mate',games:2,previousGames:0,later:null});
+ expect(lesson.examples).toHaveLength(2);
+ const development=()=>quality.trends(f.profile,undefined,'rapid','pgn').development!;
+ expect(development().skills[0]).toMatchObject({stage:'Identified',lifetime:2,attempted:0,color:'white'});
+ expect(f.sql.prepare('SELECT COUNT(*) FROM training_attempts').pluck().get()).toBe(0);
+ const attempt=new AttemptLifecycle(f.sql).start(lesson.examples[0]!.itemId!);
+ new TrainingService(f.sql).reveal(attempt.attemptId);
+ f.sql.prepare("UPDATE training_attempts SET answered_at='2026-11-01T12:00:00.000Z' WHERE id=?").run(attempt.attemptId);
+ expect(development().skills[0]).toMatchObject({stage:'Training',attempted:1,shown:1,solved:0});
+ expect(report('2026-11-02').lessons[0]?.examples[0]?.first).toBe('revealed');
+ const more=f.text('Later','2026.11.02')+'\n\n'+f.text('Bullet','2026.11.02','60+0');
+ f.imports.import(more,'Focus learner');
+ expect(report('2026-11-03').missing).toBe(1);
+ const ids=f.sql.prepare("SELECT id FROM games WHERE black_name IN ('Later','Bullet')").pluck().all() as string[];
+ await analysis!.analyzeGames(ids,()=>{});
+ expect(development().skills[0]?.lesson.later).toMatchObject({games:1,matches:1});
+ expect(report('2026-11-08').lessons[0]).toMatchObject({games:1,previousGames:2,later:{color:'white',games:1,matches:1,moves:2}});
+ f.sql.prepare("UPDATE games SET headers_json=json_set(headers_json,'$.Site','https://lichess.org/abcdefgh') WHERE black_name='Later'").run();
+ expect(report('2026-11-08').lessons[0]).toMatchObject({games:0,previousGames:2,later:{games:0}});
 });

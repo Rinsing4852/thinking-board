@@ -20,9 +20,10 @@ interface TrainingPanelProps {
   requestedItemId?: string | undefined;
   sessionId?: string | undefined;
   onCompleted: () => void;
+  weekly?:{next:string;compare:()=>void;cue:string;answered:(result:TrainingAnswerResponse)=>void};
 }
 
-export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onCompleted, gameDays = null }: TrainingPanelProps) {
+export function TrainingPanel({ weekly, refreshToken, requestedItemId, sessionId, onCompleted, gameDays = null }: TrainingPanelProps) {
   const [exercise, setExercise] = useState<BlunderCheckExercise | null>(null);
   const [empty, setEmpty] = useState<EmptyTrainingResponse | null>(null);
   const [displayFen, setDisplayFen] = useState("");
@@ -109,6 +110,7 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
 
   const showFeedback = (result: TrainingAnswerResponse): void => {
     setFeedback(result);
+    weekly?.answered(result);
     setPhase("feedback");
     window.dispatchEvent(new Event("training-completed"));
     const answer = result.acceptableMoves[0];
@@ -151,13 +153,14 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
 
   return (
     <section className="training-section" id="training">
-      <div className="training-copy">
+      {!weekly&&<div className="training-copy">
         <span className="eyebrow">Highest priority drill</span>
         <h2>Blunder Check</h2>
 
-      </div>
+      </div>}
 
-      {empty && <TrainingEmptyState gameDays={gameDays}
+      {weekly&&empty&&<p role="status">This exercise is no longer available. Return to the report to refresh your lesson.</p>}
+      {!weekly&&empty && <TrainingEmptyState gameDays={gameDays}
         empty={empty}
         onChoosePool={(pool) => void loadNext(pool)}
         noItemsHelp="Analyse an imported game to find missed winning opportunities and moves that allowed a concrete punishment."
@@ -167,7 +170,7 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
       {exercise && (
         <div className="trainer-layout">
           <div className="board-column">
-            <div className="candidate-banner">
+            {!weekly&&<div className="candidate-banner">
               <div>
                 <span>{missed ? "Find your missed opportunity" : phase === "ready" ? "Position before your move" : phase === "answer" ? "Position after your move" : "Opponent’s punishment"}</span>
                 <small>You play {exercise.playerColor}.</small>
@@ -175,9 +178,9 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
               <strong>{phase === "feedback" && feedback
                 ? feedback.acceptableMoves[0]?.moveSan
                 : formatMoveLabel(exercise.moveNumber, exercise.playerColor, exercise.candidateMoveSan)}</strong>
-            </div>
+            </div>}
             <div className="board-toolbar">
-              <span>{phase === "ready" ? "Your move has not been shown yet" : phase === "answer" ? `${missed ? exercise.playerColor : exercise.playerColor === "white" ? "Black" : "White"} to move` : "Engine move shown on board"}</span>
+              <span>{phase === "ready" ? weekly?`You played ${exercise.candidateMoveSan} as ${exercise.playerColor}`:"Your move has not been shown yet" : phase === "answer" ? `${missed ? exercise.playerColor : exercise.playerColor === "white" ? "Black" : "White"} to move` : "Engine move shown on board"}</span>
               <button className="text-button" onClick={() => setBoardOrientation(boardOrientation === "white" ? "black" : "white")}>Flip board</button>
             </div>
             <ChessBoard
@@ -190,14 +193,14 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
           </div>
 
           <div className="panel question-card">
-            <span className="step-number">03</span>
-            <span className="eyebrow">{phase === "ready" ? "YOUR MOVE" : phase === "feedback" ? "REVIEW" : "CHECK"}</span>
+            {!weekly&&<span className="step-number">03</span>}
+            {weekly?<span className="eyebrow">{phase==='ready'?'See · What changed?':phase==='answer'?'Candidates · Check the reply':'Take this into your next game'}</span>:<span className="eyebrow">{phase === "ready" ? "YOUR MOVE" : phase === "feedback" ? "REVIEW" : "CHECK"}</span>}
             {phase === "ready" && (
               <div className="ready-step">
-                <h3>You played {formatMoveLabel(exercise.moveNumber, exercise.playerColor, exercise.candidateMoveSan)}</h3>
-                <p className="instruction">
+                {!weekly&&<h3>You played {formatMoveLabel(exercise.moveNumber, exercise.playerColor, exercise.candidateMoveSan)}</h3>}
+                {weekly?<p>{missed?'Scan for checks and captures before looking at the reply.':'What could your move leave exposed?'}</p>:<p className="instruction">
                   You were playing <strong>{exercise.playerColor}</strong>. {missed ? "Look for the winning move you missed before playing your game move." : "First study the position before your move, then show the move you actually made."}
-                </p>
+                </p>}
                 <button disabled={busy} onClick={() => void playCandidate()}>{missed ? "Find my missed opportunity" : "Play my move on the board"}</button>
               </div>
             )}
@@ -245,17 +248,19 @@ export function TrainingPanel({ refreshToken, requestedItemId, sessionId, onComp
                   You chose <strong>{categoryLabel(category)}</strong> and played <strong>{move.san}</strong>.
                   {!feedback.categoryCorrect && <> The reply is a <strong>{categoryLabel(feedback.acceptableMoves[0]?.categories[0] ?? "threat")}</strong>.</>}
                 </p>}
-                <p className="failure-summary">
+                {!weekly&&<p className="failure-summary">
                   {missed ? <>You played <strong>{exercise.candidateMoveSan}</strong>. You could have played <strong>{feedback.acceptableMoves.map(answer => answer.moveSan).join(" or ")}</strong>.</> : <>Your move <strong>{exercise.candidateMoveSan}</strong> allowed <strong>{feedback.acceptableMoves.map(answer => answer.moveSan).join(" or ")}</strong> immediately.</>}
-                </p>
-                {feedback.lesson&&<section className="game-decision-lesson" aria-label="Lesson from this exercise"><h4>What to look for next time</h4><p><strong>Warning sign:</strong> {feedback.lesson.warning}</p><p><strong>Checking habit:</strong> {feedback.lesson.habit}</p></section>}
-                <p>{feedback.explanation}</p>
-                <p className="board-result-note">{missed ? "The board shows your missed winning move." : "The board shows the opponent’s reply."}</p>
+                </p>}
+                {weekly&&<><p>{weekly.cue}</p>
+                  <button className="secondary" onClick={weekly.compare}>{missed?'Play through the winning line':'Try a different move'}</button></>}
+                {!weekly&&feedback.lesson&&<section className="game-decision-lesson" aria-label="Lesson from this exercise"><h4>What to look for next time</h4><p><strong>Warning sign:</strong> {feedback.lesson.warning}</p><p><strong>Checking habit:</strong> {feedback.lesson.habit}</p></section>}
+                {weekly?<details><summary>Why this works</summary><p>{feedback.explanation}</p>{feedback.lesson&&<p>{feedback.lesson.habit}</p>}</details>:<p>{feedback.explanation}</p>}
+                {!weekly&&<p className="board-result-note">{missed ? "The board shows your missed winning move." : "The board shows the opponent’s reply."}</p>}
                 {!feedback.lesson&&<div className="checklist-feedback">
                   <span>Habit to practise: Blunder check</span>
                   <p>{feedback.checklistPoint}</p>
                 </div>}
-                <button onClick={() => sessionId ? onCompleted() : void loadNext()}>{sessionId ? "Continue session" : "Next exercise"}</button>
+                <button onClick={() => sessionId || weekly ? onCompleted() : void loadNext()}>{weekly?.next??(sessionId ? "Continue session" : "Next exercise")}</button>
               </div>
             )}
             {error && <p className="error" role="alert">{error}</p>}

@@ -71,6 +71,8 @@ export function OpeningGameInbox({
     ? inbox.groups
     : inbox.groups.filter((group) => group.unreviewedCount > 0);
 
+  const recommended=visibleGroups.find(group=>group.unreviewedCount>0&&group.occurrenceCount>1&&
+    group.preparation?.decision?.choice!=='unprepared');
   if (inbox.totalGroups === 0) {
     return (
       <div className="opening-inbox-clear">
@@ -90,6 +92,16 @@ export function OpeningGameInbox({
         </button>
       </div>
 
+      {!!inbox.bands?.length&&<details>
+        <summary>Where you left your lines</summary>
+        <p>First departures / games reaching a prepared decision in each range · up to 100 recent games. A different move can still be good.</p>
+        {inbox.bands.map((band,index)=><div key={index} className="workflow-actions">
+          <span>{band.name} · {band.color} · moves {band.range}</span>
+          <meter min={0} max={band.games} value={band.departures} aria-label="Games leaving the line"/>
+          <strong>{band.departures}/{band.games}</strong>
+          {band.example&&<button className="secondary" disabled={!!busyKey||practiceBusy} onClick={()=>onInspect(band.example!)}>See example</button>}
+        </div>)}
+      </details>}
       {visibleGroups.length === 0 ? (
         <div className="opening-inbox-clear compact">
           <strong>Inbox cleared</strong>
@@ -115,6 +127,9 @@ export function OpeningGameInbox({
                   </div>
                   <span className="opening-inbox-frequency">{occurrenceLabel(group)}</span>
                 </div>
+                {group===recommended&&<p><strong>Suggested focus</strong> · {group.opening.status==='player_deviation'
+                  ?'Try the saved move from memory, then compare your alternative.'
+                  :'Check whether this recurring position needs a prepared reply.'}</p>}
                 <button className="secondary" aria-expanded={expanded===group.key} onClick={()=>setExpanded(value=>value===group.key?null:group.key)}>Review pattern</button>
                 <div hidden={expanded!==group.key}>
                 <p>{group.opening.repertoire.name} · latest in {latest.white} – {latest.black}</p>

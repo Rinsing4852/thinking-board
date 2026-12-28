@@ -146,9 +146,27 @@ export class OpeningGameService {
       LIMIT 100
     `).all(profileId) as InboxGameRow[];
     const groups = new Map<string, GameOpeningInboxGroup>();
+    const bands=new Map<string,NonNullable<GameOpeningInboxResponse['bands']>[number]>();
+    const decisions=this.db.prepare(`SELECT DISTINCT move_number FROM moves
+      WHERE game_id=? AND mover_color=? AND ply<=? AND move_number BETWEEN 1 AND 25`).pluck();
 
     for (const game of games) {
       const opening = this.matchGame(game.id, profileId);
+      if(opening){
+        // Count only bands in which this game reached a covered learner decision.
+        const deviation=opening.status==='player_deviation'?opening.departure:null;
+        const moves=decisions.all(game.id,game.playerColor,deviation?.ply??opening.lastBookPly) as number[];
+        for(const [from,to] of [[1,5],[6,10],[11,15],[16,25]] as const){
+          if(!moves.some(move=>move>=from&&move<=to))continue;
+          const key=opening.repertoire.id+'/'+from;
+          const band=bands.get(key)??{name:opening.repertoire.name,color:game.playerColor,range:from+'–'+to,games:0,departures:0,example:null};
+          band.games++;
+          if(deviation&&deviation.moveNumber>=from&&deviation.moveNumber<=to){
+            band.departures++;band.example??=game.id;
+          }
+          bands.set(key,band);
+        }
+      }
       if (!opening || !opening.departure || ![
         "player_deviation", "opponent_deviation", "repertoire_ended",
       ].includes(opening.status)) continue;
@@ -199,6 +217,7 @@ export class OpeningGameService {
       || right.occurrenceCount - left.occurrenceCount
       || this.gameTime(right.occurrences[0]?.game.playedAt) - this.gameTime(left.occurrences[0]?.game.playedAt));
     return {
+      bands:[...bands.values()].sort((a,b)=>b.departures-a.departures||b.games-a.games),
       groups: ordered,
       totalGroups: ordered.length,
       unreviewedGroups: ordered.filter((group) => group.unreviewedCount > 0).length,

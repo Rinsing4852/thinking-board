@@ -1,3 +1,5 @@
+import {moveFacts} from '../opening-coach';
+import {hasOpeningReason} from '../opening-explanation';
 import { firstPreparationTask } from "../../../../packages/contracts/src/opening-tasks";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
@@ -177,6 +179,9 @@ export function OpeningLineExplorer({
   const sourceMarks = currentMove?.explanation.boardAnnotations ?? [];
   useEffect(() => setShowSourceMarks(false), [lineId, ply]);
   const displayFen = currentMove?.fenAfter ?? line?.moves[0]?.fenBefore ?? new Chess().fen();
+  const facts=useMemo(()=>pendingMove?moveFacts(displayFen,pendingMove.uci):
+    currentMove&&!hasOpeningReason(currentMove.explanation.summary)?moveFacts(currentMove.fenBefore,currentMove.moveUci):null,
+    [displayFen,pendingMove,currentMove]);
   const [focusedSuggestion, setFocusedSuggestion] = useState<string | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(true);
   const guideEnabled = editing && !pendingMove && !analysisOpen && Boolean(line) && !line?.archived;
@@ -838,6 +843,7 @@ export function OpeningLineExplorer({
             <div className="opening-new-move">
               <span className="eyebrow">{preparingGap ? "Explore this reply" : ply < line.moveCount ? "New branch" : "Extend line"}</span>
               <h3>{pendingMove.san}</h3>
+              {facts&&<p><strong>Board changes</strong> · {facts}</p>}
               {displayFen.split(" ")[1] !== (detail.repertoire.learnerColor === "white" ? "w" : "b") && <OpeningPreparationAdvice
                 target={{ fen: displayFen, opponentMoveUci: pendingMove.uci, learnerColor: detail.repertoire.learnerColor,
                   repertoireId: detail.repertoire.id }} />}
@@ -876,7 +882,8 @@ export function OpeningLineExplorer({
           {currentMove && (
             <div className="opening-inspector-copy">
               {sharedMoveCount > 1 && <p className="opening-shared-annotation">This move is used in {sharedMoveCount} lines. Memory progress and your learning comment are shared; source notes belong to this line. Editing an explanation applies to all these lines.</p>}
-              <OpeningExplanation explanation={currentMove.explanation} showPersonalComment={false} />
+              {facts&&<p><strong>Board changes</strong> · {facts}</p>}
+              <OpeningExplanation explanation={currentMove.explanation} showSummary={!facts} showPersonalComment={false} />
               <OpeningLearningComment
                 repertoireId={detail.repertoire.id}
                 moveId={currentMove.id}
