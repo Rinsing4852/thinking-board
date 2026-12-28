@@ -80,6 +80,14 @@ test("reduces remaining practice, resumes its game filter and completes without 
   expect(next.items.length).toBeGreaterThan(0);
   expect(next.items.every((item: { itemId: string }) => !finished.has(item.itemId))).toBe(true);
   await page.screenshot({ path: info.outputPath("remaining-practice.png") });
+  await page.goto('/#progress');
+  const totals=page.locator('.dashboard-totals');
+  await expect(totals.locator('div').filter({hasText:'exercises practised'}).locator('strong')).toHaveText(String(count));
+  await expect(totals.locator('div').filter({hasText:'not yet practised'}).locator('strong')).toHaveText(String(expected.totals.trainingItems-count));
+  await page.goto('/#games');
+  const rows=page.locator('.game-table tbody tr');
+  await expect(rows.filter({hasText:'Opponent 2'}).locator('.game-practice-count')).toContainText(`${count}/`);
+  await expect(rows.filter({hasText:'Opponent 72'}).locator('.game-practice-count')).toContainText('0/');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

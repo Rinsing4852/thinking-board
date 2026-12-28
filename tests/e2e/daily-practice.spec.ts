@@ -59,6 +59,11 @@ test('[G3_REVIEW_LINK_UI] starts a short daily plan, resumes its opening queue a
   // Completing Today feedback also reviews the exact engine decision in its source game.
   const games=(await(await page.request.get('/api/v1/games')).json()).games;
   const game=games.find((g:{white:string})=>g.white===learner);expect(game).toBeTruthy();
+  expect(game.exercises.practised).toBeGreaterThan(0);
+  await expect(plan.locator('.today-counts')).toContainText(/1 game error/);
+  const progress=await(await page.request.get('/api/v1/dashboard')).json();
+  expect(progress.practised).toBe(game.exercises.practised);
+  expect(progress.today.exercises).toBeGreaterThan(0);
   const review=await(await page.request.get(`/api/v1/games/${game.id}/replay`)).json();
   const trained=review.checkpoints.filter((p:{reviewedInTraining?:boolean})=>p.reviewedInTraining);
   expect(trained.length).toBeGreaterThan(0);

@@ -236,6 +236,34 @@ export class GameReplayService {
       FROM game_review_replays r JOIN game_review_snapshots s ON s.id=r.snapshot_id WHERE r.profile_id=?`).all(profile) as Array<{game_id:string;snapshot_id:string;points:string}>;
     return new Map(rows.map(row=>{const {reviewedIds:_,...progress}=gameReviewProgress(JSON.parse(row.points),grouped.get(row.snapshot_id)??[]);return [row.game_id,progress];}));
   }
+  // An older saved replay may deliberately remain open. Preview only verified
+  // attempts for the newest run without replacing the learner's saved board.
+  pendingReviews(){
+    const profile=activeProfileId(this.db);
+    const rows=this.db.prepare(`SELECT ti.game_id,c.attempt_id FROM training_game_review_context c
+      JOIN training_attempts a ON a.id=c.attempt_id JOIN training_items ti ON ti.id=a.item_id
+      JOIN game_review_replays r ON r.game_id=ti.game_id AND r.profile_id=ti.profile_id
+      JOIN game_review_snapshots s ON s.id=r.snapshot_id
+      WHERE ti.profile_id=? AND c.snapshot_id IS NULL AND a.answered_at IS NOT NULL
+      AND json_extract(s.source_revision,'$[0]') IS NOT c.analysis_run_id
+      AND c.analysis_run_id=(SELECT id FROM analysis_runs WHERE game_id=ti.game_id AND status='completed'
+        ORDER BY completed_at DESC,rowid DESC LIMIT 1)`).all(profile) as {game_id:string;attempt_id:string}[];
+    const grouped=new Map<string,ReviewEvent[]>();
+    for(const row of rows){
+      const attempt=completedTrainingReview(this.db,row.attempt_id);
+      if(!attempt)continue;
+      const events=grouped.get(row.game_id)??[];
+      events.push({checkpoint_id:'engine:'+attempt.source_move_id,result:'trained_reviewed'});
+      grouped.set(row.game_id,events);
+    }
+    const pending=new Map<string,NonNullable<GameReplayResponse['reviewProgress']>>();
+    for(const [gameId,events] of grouped){
+      const ids=this.buildSnapshot(gameId).content.points.map(point=>point.id);
+      const {reviewedIds:_,...summary}=gameReviewProgress(ids,events);
+      if(summary.reviewedCount)pending.set(gameId,summary);
+    }
+    return pending;
+  }
   /** Read current analysis without creating or replacing the learner's saved feedback. */
   libraryAnalysis():Map<string,GameLibraryAnalysis> {
     const rows=this.db.prepare(`SELECT ar.game_id,ar.completed_at,COUNT(m.id) AS total,COUNT(ma.move_id) AS assessed,

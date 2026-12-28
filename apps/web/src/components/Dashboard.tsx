@@ -1,3 +1,4 @@
+import {TodaySummary} from './TodaySummary';
 import { useEffect, useRef, useState } from "react";
 
 import type { DashboardResponse, SkillMetric, TrainingSessionResponse } from "../../../../packages/contracts/src/api";
@@ -124,11 +125,13 @@ export function Dashboard({ refreshToken, session, onStartSession, onProfileChan
       </>}
       {!compact && <>
       <div className="dashboard-totals">
-        <div><strong>{dashboard.totals.games}</strong><span>games</span></div>
-        <div><strong>{dashboard.totals.trainingItems}</strong><span>exercises</span></div>
-        <div><strong>{dashboard.totals.due}</strong><span>due now</span></div>
-        <div><strong>{dashboard.totals.attempts}</strong><span>attempts</span></div>
+        <div><strong>{Math.max(0,dashboard.totals.trainingItems-(dashboard.practised??0))}</strong><span>not yet practised</span></div>
+        <div><strong>{dashboard.practised??0}</strong><span>exercises practised</span></div>
+        <div><strong>{available}</strong><span>due now{gameDays!==null?` · last ${gameDays} days`:''}</span></div>
+        <div><strong>{dashboard.totals.trainingItems}</strong><span>saved exercises</span></div>
       </div>
+      {dashboard.today&&<TodaySummary counts={dashboard.today}/>}
+      <small>Due includes repeat practice with your current filters. A missed or revealed exercise can return after 10 minutes.</small>
       {dashboard.totals.trainingItems === 0 && <p className="panel-help">Import and analyse a game to begin.</p>}
       <div>
         <div className="panel weakness-panel">

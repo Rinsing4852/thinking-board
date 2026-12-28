@@ -131,6 +131,7 @@ describe("saved game replay and local recall",()=>{
   it("opens latest analysis in one action while retaining a used replay and its attempts",()=>{
     const f=setup();let state=f.replay.get(f.gameId);state=act(f.replay,state,"reveal");
     const old=state.snapshotId;analysis(f,3,[["g1f3","Nf3",40,null],["b1c3","Nc3",20,null]]);
+    expect(f.replay.pendingReviews().has(f.gameId)).toBe(false);
     expect(f.replay.get(f.gameId).snapshotId).toBe(old);
     state=act(f.replay,state,"latest",{ply:2});
     expect(state.snapshotId).not.toBe(old);expect(state.currentPly).toBe(2);
@@ -495,9 +496,11 @@ describe('[G3_REVIEW_LINK] Today practice links to source game decisions',()=>{
     const old=state.snapshotId;analysis(f,1,[['e2e4','e4',100,null],['d2d4','d4',90,null]]);new CandidateGenerator(f.db).generateForGame(f.gameId);
     const item=f.db.prepare("SELECT id FROM training_items WHERE mode='candidate_generation'").pluck().get() as string;
     const attempt=new AttemptLifecycle(f.db).start(item);finish({...f,item},attempt.attemptId);
+    expect(f.replay.pendingReviews().get(f.gameId)?.reviewedCount).toBe(1);
     expect(f.replay.get(f.gameId).snapshotId).toBe(old);
     state=act(f.replay,f.replay.get(f.gameId),'latest');
     expect(state.snapshotId).not.toBe(old);expect(state.checkpoints.find(p=>p.kind==='engine')?.reviewed).toBe(true);
+    expect(f.replay.pendingReviews().has(f.gameId)).toBe(false);
     state=act(f.replay,state,'refresh');expect(state.checkpoints.find(p=>p.kind==='engine')?.reviewed).toBe(false);
   });
   it('[G3_REVIEW_LINK] keeps a delayed completion in its original snapshot after an explicit fresh review',()=>{

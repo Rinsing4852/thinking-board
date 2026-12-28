@@ -1,3 +1,4 @@
+import {gameExercises,practiceToday} from './practice-progress.js';
 import path from "node:path";
 import fs from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -40,6 +41,10 @@ describe("recommended thinking practice", () => {
     const current = session.currentItem!.itemId;
     service.answerQuiet(attempts.start(current, session.id!).attemptId, "g1", "g1f3");
     expect(service.dashboard()).toMatchObject({ practice: { available: 1 }, totals: { trainingItems: 3, due: 1 } });
+    const player=service.dashboard().profile!.id;
+    const counts=()=>[...gameExercises(database.connection,player).values()].reduce((sum,g)=>sum+g.practised,0);
+    expect(counts()).toBe(1);
+    expect(practiceToday(database.connection).exercises).toBe(1);
     const resumed = new V1TrainingService(database.connection).createSession(15, 7);
     expect(resumed).toMatchObject({ id: session.id, completedCount: 1, remainingCount: 1, gameDays: null,
       remainingMix: [{ mode: "quiet_position", count: 1 }] });
@@ -49,7 +54,11 @@ describe("recommended thinking practice", () => {
     expect(service.dashboard()).toMatchObject({ practice: { available: 0 }, totals: { due: 0 } });
     expect(service.createSession()).toMatchObject({ id: null, items: [] });
     vi.advanceTimersByTime(10 * 60_000);
-    expect(service.createSession().items.map(item => item.itemId)).toEqual([resumed.currentItem!.itemId]);
+    const retry=service.createSession();
+    expect(retry.items.map(item => item.itemId)).toEqual([resumed.currentItem!.itemId]);
+    service.revealQuiet(attempts.start(retry.currentItem!.itemId,retry.id!).attemptId);
+    expect(counts()).toBe(2);
+    expect(practiceToday(database.connection).exercises).toBe(2);
   });
 
   it("uses the game's played date for rolling windows, excludes unknown/future dates and preserves a session's scope", () => {

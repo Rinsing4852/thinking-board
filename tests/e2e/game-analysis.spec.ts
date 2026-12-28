@@ -348,3 +348,25 @@ test('saves daily analysis for one player and updates an open Progress page afte
   await page.request.post('/api/v1/games/analysis',{data:{all:true}});
   await expect(page.getByText(/1 of 1 saved games/)).toBeVisible({timeout:25000});
 });
+
+test('filters missing reports and analyses only those games across the library',async({page},info)=>{
+  const playerName='Missing reports '+info.project.name;
+  const pgn=['First','Second'].map(opponent=>`[White "${playerName}"]\n[Black "${opponent}"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1`).join('\n\n');
+  const saved=await(await page.request.post('/api/v1/imports/pgn',{data:{playerName,pgn}})).json();
+  await page.request.post('/api/v1/profiles/'+saved.profileId+'/activate');
+  const games=async()=>(await(await page.request.get('/api/v1/games')).json()).games;
+  const [first,second]=await games();
+  const job=await(await page.request.post('/api/v1/games/analysis',{data:{gameIds:[first.id]}})).json();
+  await expect.poll(async()=>(await(await page.request.get('/api/v1/jobs/'+job.id)).json()).status,{timeout:20000}).toBe('completed');
+  const previous=(await games())[0].analysis.completedAt;
+  await page.goto('/#games');
+  await page.getByRole('button',{name:'1 not analysed',exact:true}).click();
+  await expect(page.locator('.game-table tbody tr')).toHaveCount(1);
+  const request=page.waitForRequest('**/api/v1/games/analysis');
+  await page.getByRole('button',{name:'Analyse all now (1)'}).click();
+  expect((await request).postDataJSON()).toEqual({gameIds:[second.id],reanalyse:false,missingOnly:true});
+  await expect(page.getByRole('button',{name:'Analyse all now (0)'})).toBeDisabled({timeout:20000});
+  expect((await games())[0].analysis.completedAt).toBe(previous);
+  await page.goto('/#progress');
+  await expect(page.getByRole('link',{name:'Schedule daily analysis'})).toHaveCSS('color','rgb(201, 243, 107)');
+});

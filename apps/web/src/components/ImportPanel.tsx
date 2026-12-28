@@ -34,6 +34,7 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
   const [lichessStatus, setLichessStatus] = useState("");
 
   const pollJob = async (jobId: string, generation: number): Promise<void> => {
+    let reported=0;
     for (;;) {
       let current:JobResponse;
       try { current=await get<JobResponse>(`/api/v1/jobs/${jobId}`); }
@@ -49,6 +50,10 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
         setBusy(false);
         onAnalyzed();
         return;
+      }
+      if(current.progressCurrent>reported){
+        reported=current.progressCurrent;
+        window.dispatchEvent(new Event("game-review-updated"));
       }
       if (current.status === "failed") {
         setStatus(current.error ?? "Analysis stopped before it finished.");

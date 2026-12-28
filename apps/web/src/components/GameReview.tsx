@@ -243,7 +243,8 @@ export function GameReview({ refreshToken, focusToken, onTrain, onOpeningPractic
     const update=()=>{pending?.abort();const controller=new AbortController();pending=controller;
       void get<{games:GameSummary[]}>('/api/v1/games',controller.signal).then(result=>{if(!controller.signal.aborted)setGames(result.games);}).catch(()=>{if(!controller.signal.aborted)setError('Could not refresh review progress in the game list. Your saved review is kept. Retry game review to update it.');});};
     window.addEventListener('game-review-updated',update);
-    return()=>{pending?.abort();window.removeEventListener('game-review-updated',update);};
+    window.addEventListener('training-completed',update);
+    return()=>{pending?.abort();window.removeEventListener('game-review-updated',update);window.removeEventListener('training-completed',update);};
   },[refreshToken]);
 
   const loadReview = async (gameId: string, updateLocation = true): Promise<void> => {

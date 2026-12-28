@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { post } from "../api";
 
-export async function requestGameAnalysis(selection:{gameIds:string[];reanalyse:boolean}) {
+export async function requestGameAnalysis(selection:{gameIds:string[];reanalyse:boolean;missingOnly?:boolean}) {
   const result=await post<{id:string|null;queued:number;alreadyQueued:number;alreadyAnalyzed:number}>("/api/v1/games/analysis",selection);
   window.dispatchEvent(new Event("analysis-requested"));return result;
 }

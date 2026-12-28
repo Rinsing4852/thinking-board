@@ -1015,6 +1015,8 @@ export interface SkillMetric {
 }
 
 export interface DashboardResponse {
+  today?:TodayCounts;
+  practised?:number;
   practice?: { gameDays: number | null; available: number; nextDueAt: string | null };
   profile: { id: string; displayName: string } | null;
   totals: {
@@ -1236,7 +1238,9 @@ export interface GameQualityTrends {
 
 
 /** A short routine links existing schedulers without merging memory scores. */
+export interface TodayCounts {exercises:number;decisions:number;openings:number;lessons:number}
 export interface DailyPracticePlan {
+  today?:TodayCounts;
   minutes?:number;
   estimatedMinutes?:number;
   fixedSession?:boolean;

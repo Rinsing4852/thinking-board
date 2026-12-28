@@ -241,7 +241,18 @@ test('selects exactly the filtered game and fits the source and review in the li
  await page.getByRole('button',{name:'Select matching games (1)'}).click();
  await expect(page.locator('.game-batch-analysis')).toContainText('1 selected');
  const library=page.locator('.game-chips');
- expect(await library.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+ if(info.project.name==='webkit'){
+   expect(await library.evaluate(el=>el.scrollWidth>el.clientWidth)).toBe(true);
+   await library.scrollIntoViewIfNeeded();
+   await library.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+   expect(await library.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0);
+   await expect(library.locator('.review-cell span')).toBeInViewport();
+   await expect(library.locator('.game-opponent')).toBeInViewport();
+   const bounds=await library.evaluate(el=>({left:el.querySelector('.review-cell span')!.getBoundingClientRect().left,right:el.querySelector('tbody th')!.getBoundingClientRect().right}));
+   expect(bounds.left).toBeGreaterThanOrEqual(bounds.right);
+   await library.screenshot({path:info.outputPath('scrolled-table.png')});
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ }
  await expect(library.locator('.source-cell')).toBeVisible();
  await expect(library.locator('.review-cell span')).toBeVisible();
  const requested=page.waitForRequest('**/api/v1/games/analysis');

@@ -1,3 +1,4 @@
+import {TodaySummary} from './TodaySummary';
 import {LearningFocus} from './LearningFocus';
 import { useEffect, useRef, useState } from "react";
 import type { DailyPracticePlan as Plan, TrainingSessionResponse } from "../../../../packages/contracts/src/api";
@@ -49,6 +50,7 @@ export function DailyPracticePlan({session,refreshToken,gameDays,onOpening,onThi
     <h1>Your daily practice</h1>
     {!plan&&!error&&<p role="status">Loading practice…</p>}
     {plan&&<>
+      {!firstGame&&plan.today&&<TodaySummary counts={plan.today}/>}
       {plan.status==='ready'&&!plan.fixedSession&&<label>Time available
         <select value={plan.minutes??0} disabled={busy} onChange={event=>void changeDuration(Number(event.target.value))}>
           <option value={0}>Usual short plan</option>

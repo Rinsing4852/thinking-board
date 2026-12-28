@@ -1,3 +1,4 @@
+import {gameExercises,practiceToday} from './training/practice-progress.js';
 import { DefencePractice } from './games/defence-round.js';
 import { AnalysisSchedule } from './jobs/analysis-schedule.js';
 import {mateLimit,saveMateLimit} from './training/mate-preference.js';
@@ -142,17 +143,17 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   const openingReviews = new OpeningReviewService(database.connection);
   const dailyPractice = new DailyPracticeService(database.connection,openingReviews,v1Training);
   app.get("/api/v1/practice/daily",async(request,reply)=>{
-    try{return dailyPractice.get(parseGameDays((request.query as {gameDays?:unknown}).gameDays));}
+    try{return {...dailyPractice.get(parseGameDays((request.query as {gameDays?:unknown}).gameDays)),today:practiceToday(database.connection)};}
     catch(error){return reply.code(400).send({error:error instanceof Error?error.message:"Could not load your plan"});}
   });
   app.post('/api/v1/practice/daily/duration',async(request,reply)=>{
     const body=request.body as {profileId:string;minutes:number;gameDays?:unknown};
-    try{return dailyPractice.setMinutes(body.profileId,body.minutes,parseGameDays(body.gameDays));}
+    try{return {...dailyPractice.setMinutes(body.profileId,body.minutes,parseGameDays(body.gameDays)),today:practiceToday(database.connection)};}
     catch(error){return reply.code(400).send({error:error instanceof Error?error.message:'Could not change duration'});}
   });
   app.post("/api/v1/practice/daily/start",async(request,reply)=>{
     try{const body=request.body as {profileId?:unknown;gameDays?:unknown};
-      return dailyPractice.start(requiredString(body?.profileId,"Player"),parseGameDays(body?.gameDays));}
+      return {...dailyPractice.start(requiredString(body?.profileId,"Player"),parseGameDays(body?.gameDays)),today:practiceToday(database.connection)};}
     catch(error){return reply.code(400).send({error:error instanceof Error?error.message:"Could not start your plan"});}
   });
   const openingWorkspace = new OpeningWorkspaceService(database.connection);
@@ -199,9 +200,9 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   const openingCoverage = new OpeningCoverageService(database.connection, config.lichessApiToken, openingExplorer, openingPreparation, openingGames);
   registerOpeningPreparationRoutes(app, database.connection, openingGames, openingPreparation);
   const gameQuality = new GameQualityService(database.connection,config,openingGames);
-  app.post("/api/v1/games/analysis",{schema:{body:{type:"object",additionalProperties:false,properties:{all:{type:"boolean"},gameIds:{type:"array",maxItems:10000,items:{type:"string",minLength:1,maxLength:100}},reanalyse:{type:"boolean"}},oneOf:[{required:["all"],properties:{all:{const:true}},not:{required:["gameIds"]}},{required:["gameIds"],not:{required:["all"]}}]}}},async(request,reply)=>{
+  app.post("/api/v1/games/analysis",{schema:{body:{type:"object",additionalProperties:false,properties:{all:{type:"boolean"},gameIds:{type:"array",maxItems:10000,items:{type:"string",minLength:1,maxLength:100}},reanalyse:{type:"boolean"},missingOnly:{type:"boolean"}},oneOf:[{required:["all"],properties:{all:{const:true}},not:{required:["gameIds"]}},{required:["gameIds"],not:{required:["all"]}}]}}},async(request,reply)=>{
     const profileId=activeProfileId(database.connection);if(!profileId)return reply.code(400).send({error:"Choose a player first"});
-    try{return reply.code(202).send(gameQuality.enqueue(profileId,request.body as {all?:boolean;gameIds?:string[];reanalyse?:boolean}));}
+    try{return reply.code(202).send(gameQuality.enqueue(profileId,request.body as {all?:boolean;gameIds?:string[];reanalyse?:boolean},(request.body as {missingOnly?:boolean}).missingOnly===true));}
     catch(error){return reply.code(400).send({error:error instanceof Error?error.message:"Could not request analysis"});}
   });
   app.get("/api/v1/games/:gameId/quality",async(request,reply)=>{
@@ -862,7 +863,11 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
 
   app.get("/api/v1/games", async () => {
     const summaries=gameReplay.summaries();
+    const pending=gameReplay.pendingReviews();
     const analyses=gameReplay.libraryAnalysis();
+    const owner=activeProfileId(database.connection)??'';
+    const reports=gameQuality.reportedGames(owner);
+    const exercises=gameExercises(database.connection,owner);
     return {games: database.connection.prepare(`
       SELECT id, white_name AS white, black_name AS black, player_color AS playerColor,
              result, played_at AS playedAt, analyzed_at AS analyzedAt,identity_key,headers_json,
@@ -870,7 +875,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
              (SELECT json_array_length(s.content_json,'$.points') FROM game_review_replays r
                JOIN game_review_snapshots s ON s.id=r.snapshot_id WHERE r.game_id=games.id) AS reviewDecisions
       FROM games WHERE profile_id = ? ORDER BY julianday(played_at) DESC, created_at DESC, id
-    `).all(activeProfileId(database.connection)).map(row=>{const {identity_key,headers_json,...game}=row as Record<string,unknown>&{id:string;identity_key:string|null;headers_json:string};return {...game,source:gameSource(identity_key,headers_json),analysis:analyses.get(game.id)??null,reviewProgress:summaries.get(game.id)??{status:"not_started",reviewedCount:0,totalCount:0}};})};
+    `).all(activeProfileId(database.connection)).map(row=>{const {identity_key,headers_json,...game}=row as Record<string,unknown>&{id:string;identity_key:string|null;headers_json:string};return {...game,hasReport:reports.has(game.id),exercises:exercises.get(game.id),source:gameSource(identity_key,headers_json),analysis:analyses.get(game.id)??null,pendingReview:pending.has(game.id),reviewProgress:pending.get(game.id)??summaries.get(game.id)??{status:"not_started",reviewedCount:0,totalCount:0}};})};
   });
 
   app.get("/api/v1/games/:gameId/review", async (request, reply) => {
@@ -950,7 +955,12 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   });
 
   app.get("/api/v1/dashboard", async (request, reply) => {
-    try { return v1Training.dashboard(parseGameDays((request.query as { gameDays?: unknown }).gameDays)); }
+    try {
+      const dashboard=v1Training.dashboard(parseGameDays((request.query as { gameDays?: unknown }).gameDays));
+      if(!dashboard.profile)return dashboard;
+      const practised=[...gameExercises(database.connection,dashboard.profile.id).values()].reduce((sum,row)=>sum+row.practised,0);
+      return {...dashboard,practised,today:practiceToday(database.connection)};
+    }
     catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : "Invalid game filter" }); }
   });
 

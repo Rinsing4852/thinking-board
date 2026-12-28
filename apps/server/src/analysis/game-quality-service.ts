@@ -10,6 +10,10 @@ import { id,now } from "../lib/ids.js";
 import { QUALITY_VERSION, gameAccuracy } from "./move-quality.js";
 import type { OpeningGameService } from "../openings/opening-game-service.js";
 
+const completeReport=`ar.status='completed'
+      AND (SELECT COUNT(*) FROM game_move_quality q WHERE q.run_id=ar.id AND q.rule_version IN ('chances-v1','chances-v2','chances-v3'))=(SELECT COUNT(*) FROM moves m WHERE m.game_id=ar.game_id)
+      AND (SELECT COUNT(DISTINCT rule_version) FROM game_move_quality q WHERE q.run_id=ar.id)=1
+      AND EXISTS(SELECT 1 FROM game_move_quality q WHERE q.run_id=ar.id)`;
 type Run={id:string;game_id:string;engine_name:string;engine_version:string;depth:number;multipv:number;threads:number;hash_mb:number;completed_at:string;rule_version:string};
 type Game={identity_key:string|null;white_name:string;black_name:string;id:string;player_color:"white"|"black";headers_json:string;played_at:string|null;created_at:string;initial_fen:string;result:string};
 const round=(n:number)=>Math.round(n*10)/10;
@@ -48,11 +52,12 @@ export class GameQualityService {
     if(!game)throw new Error("Game not found");return game;
   }
   private run(gameId:string):Run|undefined {
-    return this.db.prepare(`SELECT ar.*, (SELECT rule_version FROM game_move_quality WHERE run_id=ar.id LIMIT 1) AS rule_version FROM analysis_runs ar WHERE ar.game_id=? AND ar.status='completed'
-      AND (SELECT COUNT(*) FROM game_move_quality q WHERE q.run_id=ar.id AND q.rule_version IN ('chances-v1','chances-v2','chances-v3'))=(SELECT COUNT(*) FROM moves m WHERE m.game_id=ar.game_id)
-      AND (SELECT COUNT(DISTINCT rule_version) FROM game_move_quality q WHERE q.run_id=ar.id)=1
-      AND EXISTS(SELECT 1 FROM game_move_quality q WHERE q.run_id=ar.id)
+    return this.db.prepare(`SELECT ar.*, (SELECT rule_version FROM game_move_quality WHERE run_id=ar.id LIMIT 1) AS rule_version FROM analysis_runs ar WHERE ar.game_id=? AND ${completeReport}
       ORDER BY ar.completed_at DESC,ar.rowid DESC LIMIT 1`).get(gameId) as Run|undefined;
+  }
+  reportedGames(profileId:string){
+    return new Set(this.db.prepare(`SELECT DISTINCT ar.game_id FROM analysis_runs ar
+      JOIN games g ON g.id=ar.game_id WHERE g.profile_id=? AND ${completeReport}`).pluck().all(profileId) as string[]);
   }
   private currentRun(gameId:string):string|undefined {
     return this.db.prepare(`SELECT id FROM analysis_runs WHERE game_id=? AND status='completed'
