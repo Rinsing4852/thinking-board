@@ -6,7 +6,7 @@ async function fixture(page:Page,label:string) {
   // Use a distinct legal continuation per project to avoid the imported-game
   // deduplicator returning the other project's saved replay.
   const tail=label.includes("webkit")?"3. Nc3 Nc6 4. d3 d6":"3. Nc3 Nc6 4. Bc4 d6";
-  const imported=await page.request.post("/api/v1/imports/pgn",{data:{playerName:"Replay learner",pgn:`[White "Replay learner"]\n[Black "Replay opponent"]\n[Result "*"]\n\n1. e4 e5 2. f3 Nf6 ${tail} *`}});
+  const imported=await page.request.post("/api/v1/imports/pgn",{data:{playerName:"Replay learner",pgn:`[White "Replay learner"]\n[Black "Replay opponent"]\n[Result "*"]\n\n1. e4 {[%eval 0.34]} e5 {[%eval 0.28]} 2. f3 Nf6 ${tail} *`}});
   expect(imported.ok()).toBeTruthy();
   const profiles=await(await page.request.get("/api/v1/profiles")).json();
   const learner=profiles.profiles.find((profile:{displayName:string})=>profile.displayName==="Replay learner");
@@ -33,7 +33,9 @@ test("keeps a replay and hidden recall with each game without changing normal pr
   const {replay,gameId}=await fixture(page,`Replay ${testInfo.project.name}`);
   await replay.getByRole("combobox",{name:"Game position",exact:true}).selectOption("0");
   await replay.getByRole("button",{name:"Next move",exact:true}).click();
+  await expect(replay.getByText(/Imported evaluation · \+0.34 for White · unverified/)).toBeVisible();
   await replay.getByRole("button",{name:"Next move",exact:true}).click();
+  await expect(replay.getByText(/Imported evaluation/)).toBeHidden();
   await expect(replay.getByRole("button",{name:"Show answer",exact:true})).toBeVisible();
   const before=await(await page.request.get("/api/v1/openings/activity")).json();
   const board=replay.getByRole("grid",{name:"Game replay board",exact:true});

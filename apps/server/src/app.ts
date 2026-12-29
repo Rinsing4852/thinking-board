@@ -219,7 +219,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   analysis.backfillWhatChanged();
   analysis.backfillCandidates();
   analysis.backfillV1();
-  const worker = new JobWorker(database.connection, analysis);
+  const worker = new JobWorker(database.connection, analysis, config.stockfishGameWorkers);
   const schedule=new AnalysisSchedule(database.connection,gameQuality,(source,profileId,username)=>
     source==='lichess'?lichessSync.sync(50,{profileId,username}):chessCom.sync({profileId,username},false,profileId));
   let checking:Promise<void>|undefined;
@@ -799,7 +799,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     const payload={...JSON.parse(row.payload_json),stopRequested:true};
     database.connection.prepare("UPDATE jobs SET payload_json=? WHERE id=?").run(JSON.stringify(payload),jobId);
     if(row.status==="queued")database.connection.prepare("UPDATE jobs SET status='completed',result_json=?,completed_at=? WHERE id=?").run(JSON.stringify({stopped:true,analyzed:0,items:0}),now(),jobId);
-    return {message:"Analysis will stop after the current game. Completed reports are kept."};
+    return {message:"Analysis will stop when games in progress finish. Completed reports are kept."};
   });
 
   app.post("/api/v1/jobs/:jobId/retry", async (request, reply) => {

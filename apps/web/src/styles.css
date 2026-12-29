@@ -118,6 +118,7 @@ select { min-width: 200px; background: #101512; color: #e6ece7; border: 1px soli
 .analysis-status progress { width: 100%; accent-color: var(--lime); }
 .analysis-status.failed { border-color: rgba(239,121,95,.55); }
 .analysis-status.failed strong { color: var(--red); }
+@media (max-width: 620px) { .analysis-status { grid-template-columns: minmax(0,1fr); } }
 
 .opening-practice-section { border-top: 1px solid var(--line); padding: 6rem 0; scroll-margin-top: 84px; }
 .opening-practice-section.studio-active { padding-top: 1.5rem; }
@@ -1466,3 +1467,11 @@ footer a {color:var(--lime);text-underline-offset:.2em}
 .history-bars button:focus-visible {outline:2px solid var(--lime);outline-offset:-2px}
 .history-axis {display:flex;justify-content:space-between;color:var(--ink-soft);font-size:.8rem;margin-top:.25rem}
 @media(max-width:620px){.weekly-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.weekly-tabs button {font-size:.86rem;padding:.45rem}}
+.decision-comparison {display:grid;gap:.35rem}
+.decision-comparison select,.decision-comparison input {width:100%;min-width:0}
+.decision-comparison input[type=range] {padding:0;accent-color:var(--lime)}
+.decision-comparison p {margin:.25rem 0;font-size:.92rem;line-height:1.45}
+.decision-comparison .text-button {margin-right:.8rem}
+body:has(.decision-comparison) .site-header {background:#101512}
+.decision-comparison .answer-actions {margin:.2rem 0;gap:.35rem}
+.decision-comparison .answer-actions button {min-height:44px;padding:.5rem .25rem;flex:1 1 0}

@@ -25,6 +25,8 @@
     "audit:features:verify": "node scripts/feature-audit.mjs --verify",
     "benchmark:openings": "node scripts/benchmark-opening-quality.mjs",
     "smoke:stockfish": "node scripts/smoke-opening-stockfish.mjs",
+    "benchmark:analysis-strategies": "npm run build:server && node scripts/benchmark-analysis-cache.mjs --matrix",
+    "benchmark:analysis-cache": "npm run build:server && node scripts/benchmark-analysis-cache.mjs",
     "benchmark:game-quality": "node scripts/benchmark-game-quality.mjs",
     "smoke:quiet": "node scripts/smoke-quiet-practice.mjs",
     "smoke:thinking": "node scripts/smoke-thinking-exercises.mjs",

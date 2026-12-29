@@ -581,11 +581,35 @@ for release notes.
 | `PGID` | `1000` | Container process group ID (Compose) |
 | `STOCKFISH_DEPTH` | `14` | Fixed analysis depth |
 | `STOCKFISH_MULTIPV` | `3` | Candidate lines retained per position |
-| `STOCKFISH_THREADS` | `1` | Threads used by the single engine worker |
-| `STOCKFISH_HASH_MB` | `128` | Stockfish hash allocation |
+| `STOCKFISH_THREADS` | `1` | Threads per Stockfish process |
+| `STOCKFISH_GAME_WORKERS` | `1` | Concurrent games in an analysis batch (1–4) |
+| `STOCKFISH_HASH_MB` | `128` | Stockfish hash allocation per process |
 | `ACCEPTABLE_TOLERANCE_CP` | `40` | Reply distance from the best line |
 | `MEANINGFUL_LOSS_CP` | `150` | Legacy compatibility setting; does not change current move grades |
 | `LICHESS_API_TOKEN` | empty | Server-side token for Lichess Explorer and private/unlisted Study imports; use `study:read` for Study access |
+
+### Optional faster batches
+
+For a server with spare CPU and memory, start with `STOCKFISH_GAME_WORKERS=2`
+and `STOCKFISH_THREADS=1`. Set these as container variables in Unraid and
+recreate the container with its existing data volume. Setting workers back to 1
+restores the original serial engine. No database migration is required.
+
+With 2–4 workers, each game starts a fresh Stockfish process. The longest games
+start first. Both manual and scheduled batches use the same queue, depth and
+verification rules. Stop lets active games finish and prevents new starts.
+Completed reports survive retries. A single game still uses one engine.
+Three workers at the default hash need 384 MiB for hash tables alone, plus
+engine networks, the app and any simultaneous opening analysis. Leave CPU
+headroom for other containers. Parallel work can raise peak load. Search
+history from earlier games can affect grades in the original serial batch.
+The comparison for this option is a fresh individual analysis of each game.
+
+To compare fresh single-game reports against a concurrent batch locally, run
+`npm run benchmark:analysis-strategies -- --isolated --workers=3`. Add
+`--pgn=/path/to/games.pgn` and set `BENCH_PLAYER` for a personal sample.
+The benchmark uses temporary in-memory databases. Discard timings flagged
+invalid after long scheduling pauses.
 
 ## V1 features
 

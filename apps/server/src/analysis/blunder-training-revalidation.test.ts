@@ -75,3 +75,19 @@ describe("saved tactical exercise revalidation", () => {
     expect(f.db.prepare("SELECT COUNT(*) FROM jobs").pluck().get()).toBe(0);
   });
 });
+
+it('prioritises an allowed mate in one over a material gain late in a quiet alternative',()=>{
+ const {db,service}=fixture(true);
+ const before=db.prepare("SELECT from_position_id FROM moves WHERE san='g4'").pluck().get();
+ db.prepare("INSERT INTO position_analyses(id,run_id,position_id,centipawns_white,depth) VALUES ('before','run',?,0,14)").run(before);
+ db.prepare(`INSERT INTO engine_lines(id,position_analysis_id,rank,move_uci,move_san,centipawns_white,pv_uci_json,pv_san_json)
+   VALUES ('quiet','before',1,'e2e3','e3',0,?,'[]')`).run(JSON.stringify(['e2e3','a7a6','f1a6','h7h6','a2a3','h6h5']));
+ service.backfillBlunderChecks();
+ const evidence=()=>JSON.parse(db.prepare("SELECT evidence_json FROM blunder_check_items WHERE item_id='blunder_check'").pluck().get() as string);
+ expect(evidence()).toMatchObject({exerciseKind:'safety',proof:{kind:'forced_mate',mateIn:1}});
+ expect(db.prepare("SELECT move_uci FROM acceptable_responses WHERE item_id='blunder_check'").pluck().all()).toEqual(['d8h4']);
+ expect(db.prepare("SELECT attempts FROM review_states WHERE item_id='blunder_check'").pluck().get()).toBe(1);
+ db.prepare("DELETE FROM engine_lines WHERE id='line'").run();
+ service.backfillBlunderChecks();
+ expect(evidence()).toMatchObject({exerciseKind:'missed_opportunity',proof:{kind:'material'}});
+});

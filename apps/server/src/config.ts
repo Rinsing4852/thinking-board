@@ -19,6 +19,7 @@ export interface AppConfig {
   openingAnalysisNodes?: number;
   stockfishMultiPv: number;
   stockfishThreads: number;
+  stockfishGameWorkers?: number;
   stockfishHashMb: number;
   acceptableToleranceCp: number;
   meaningfulLossCp: number;
@@ -27,6 +28,9 @@ export interface AppConfig {
 }
 
 export function loadConfig(): AppConfig {
+  const workers=Number(process.env.STOCKFISH_GAME_WORKERS || 1);
+  if(!Number.isInteger(workers)||workers<1||workers>4)throw new Error("STOCKFISH_GAME_WORKERS must be 1 to 4");
+  if(workers>1 && integer("STOCKFISH_THREADS",1)!==1)throw new Error("Parallel game analysis requires STOCKFISH_THREADS=1");
   const root = process.cwd();
   const dataDir = process.env.DATA_DIR ?? path.join(root, "data");
   return {
@@ -40,6 +44,7 @@ export function loadConfig(): AppConfig {
     openingAnalysisNodes: integer("OPENING_ANALYSIS_NODES", 200000),
     stockfishDepth: integer("STOCKFISH_DEPTH", 14),
     stockfishMultiPv: integer("STOCKFISH_MULTIPV", 3),
+    stockfishGameWorkers: workers,
     stockfishThreads: integer("STOCKFISH_THREADS", 1),
     stockfishHashMb: integer("STOCKFISH_HASH_MB", 128),
     acceptableToleranceCp: integer("ACCEPTABLE_TOLERANCE_CP", 40),

@@ -96,6 +96,7 @@ export class LichessSyncService {
     if(overlap>=999)throw new Error("Too many games share this sync boundary. Import a PGN export to continue safely.");
     url.searchParams.set("max", String(requestLimit));
     url.searchParams.set("moves", "true");
+    url.searchParams.set("evals", "true");
     url.searchParams.set("tags", "true");
     url.searchParams.set("opening", "true");
     url.searchParams.set("finished", "true");

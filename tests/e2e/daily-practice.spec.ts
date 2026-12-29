@@ -103,8 +103,18 @@ test('reviews key decisions with one board, plays the defensive reply and schedu
  await expect(replay.getByRole('region',{name:'Lesson from this decision',exact:true})).toContainText('escape squares');
   await expect(replay.getByRole('region',{name:'Lesson from this decision',exact:true})).toContainText('After g4, your opponent had Qh4# (checkmate)');
  await replay.getByText('Understand this decision on the board',{exact:true}).click();
- await replay.getByRole('button',{name:'What the opponent could do after your game move',exact:true}).click();
+ await replay.getByRole('button',{name:'After your move',exact:true}).click();
+ await expect(replay.getByRole('button',{name:'Show consequence'})).toBeVisible();
+ await replay.getByRole('button',{name:'Show consequence'}).click();
+ await expect(replay.getByText('You are checkmated in this line.')).toBeInViewport({ratio:0.98});
+ const comparison=replay.getByRole('combobox',{name:'Compare lines'});
+ await comparison.selectOption({label:'Your game · g4'});
+ await expect(replay.getByText('You are checkmated in this line.')).toBeHidden();
+ await comparison.selectOption({index:0});
+ await expect(replay.locator('.board-position')).toContainText('Alternative');
+ await comparison.selectOption({label:'After your move · g4'});
  await replay.getByRole('button',{name:'Next example move',exact:true}).click();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await expect(replay.getByRole('gridcell',{name:'h4 black queen',exact:true})).toBeVisible();
  await expect(replay.getByRole('grid',{name:'Game replay board',exact:true})).toHaveCount(1);
  await expect.poll(()=>page.evaluate(()=>{

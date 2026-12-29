@@ -481,13 +481,19 @@ test("keeps the opening landing page focused and reveals each workflow on reques
 });
 
 test("keeps saved games and analysis feedback available with the import form closed", async ({ page }, testInfo) => {
-  const job={id:"workflow-analysis",status:"failed",progressCurrent:0,progressTotal:1,error:"Analysis interrupted; your game is saved."};
+  const job={id:"workflow-analysis",status:"failed",progressCurrent:52,progressTotal:53,error:"52 of 53 games completed. Stockfish could not verify 1 game. Retry checks only the unfinished games."};
   await page.route("**/api/v1/jobs/active",route=>route.fulfill({json:job}));
   await page.route("**/api/v1/jobs/workflow-analysis",route=>route.fulfill({json:job}));
   await page.goto("/#games");
   await expect(page.getByRole("heading",{name:"My games",exact:true})).toBeVisible();
-  await expect(page.getByText("Analysis interrupted; your game is saved.",{exact:true})).toBeVisible();
-  await expect(page.getByRole("button",{name:"Retry analysis",exact:true})).toBeVisible();
+  await expect(page.getByText(job.error,{exact:true})).toBeVisible();
+  const retry=page.getByRole("button",{name:"Retry analysis",exact:true});
+  await expect(retry).toBeVisible();
+  if((page.viewportSize()?.width??0)<=620){
+    const textBox=await page.getByText(job.error,{exact:true}).boundingBox();
+    expect((await retry.boundingBox())!.y).toBeGreaterThanOrEqual(textBox!.y+textBox!.height);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
   await expect(page.getByLabel("PGN text")).toBeHidden();
   await page.locator(".game-import-disclosure > summary").click();
   await page.getByLabel("PGN text").fill('[White "Workflow learner"]\n[Black "Opponent"]\n\n1. e4 e5 *');

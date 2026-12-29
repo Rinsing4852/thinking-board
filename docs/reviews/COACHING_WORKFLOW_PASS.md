@@ -128,3 +128,106 @@ Uneven playing weeks make calendar-only comparisons unreliable. Proceed with con
 The default comparison uses up to 20 recent games and the prior 20. The weekly check-in retains its seven-day windows and 20-game cap per window. Lifetime bars group all eligible reports into at most 24 chronological batches. Ratings describe the sample. They do not adjust the error rates. The coaching follow-up uses up to 20 games on either side of first recorded study for that colour and skill, independent of the selected chart range. It omits ambiguous same-day games. Ten consecutive games without a verified repeat suggest control, twenty suggest maintenance. A repeat after ten clear games raises priority. Incomplete analysis, unobserved opportunities and changes to active exercises can affect these estimates. These thresholds require calibration on real games.
 
 Recheck for 1.6.0 passed type checks, 522 automated tests and a production build. Browser testing caught an old time-control filter surviving a player change. Scoping saved filters to the player session fixed the reproduction in Chromium and mobile WebKit. The comparison and game practice tests use disposable profiles. Check the installed build against actual game dates, counts and rating groups before relying on a trend. Evaluate serious errors per 100 own moves, delayed recall, unfamiliar-board recognition and later game recurrence separately. Reverting the reporting change requires no data conversion.
+
+### Overnight analysis reliability (LR05, LR10, LR11)
+
+A shallow Stockfish verification could prevent every later game in a batch from reaching Progress. Proceed with one retry of the affected search using identical settings, history and per-search limits. This costs at most one extra search per shallow result. A second shallow result leaves the game ungraded and moves it behind the remaining work. The existing job cursor records completed reports, so a manual retry can resume with only unfinished games. Other engine and database errors still stop the job. No migration or change to grading thresholds is required.
+
+The two-game integration check injected shallow results twice on the first game, confirmed the second report was published, then retried the first game and verified the second report and run count stayed unchanged. This checks reliable coverage, not improvement in play. The exact position and cause on the installed server remain unknown.
+
+### Changing openings and the analysis benchmark (LR05, LR09, LR11, LR12)
+
+The learner has shifted from the Modern to the Pirc. The objective is to spend less time analysing repeated openings without changing error detection or corrupting the progress baseline. Reuse the existing full history, Stockfish method and comparison cohorts. No hand-maintained opening preference, new scheduled workload or external service is required.
+
+- **Use board reuse.** Extend the previous rules board only on a matching move prefix. Keep the 2,048 most recently accessed legal move sets in memory per engine. A transposition can share legal moves when the board, turn, castling and en passant match. Repetition and claimed draws use the complete game history. Stockfish still receives every move and calculates the scores. New branches enter the cache when played. Restarting clears these temporary records.
+- **Keep saved scores experimental.** The separate SQLite prototype stores complete initial searches through 24 half-moves. Exact move history, engine settings, position and method must match. Changing branches requires fresh searches. Its table is created in the disposable benchmark database only. A faster report that changes the learner's feedback needs more evidence before release.
+- **Use imported evaluations for replay only.** Request available annotations from Lichess and read numeric or mate annotations from stored PGNs. Only the matching position in normal replay can show an imported score. It grants no exercise credit and cannot replace a verified report. The additional PGN data can increase sync size. A game-level percentage cannot supply a missing position score.
+
+Run `npm run benchmark:analysis-cache` with a local Stockfish binary for the uncached comparison. Add `-- --scores` for the score-reuse experiment. Both use disposable databases. The checks compare elapsed time, every grade, serious errors, accuracy for each side and tactical responses. The rules-board comparison also requires identical per-move reports. Different grades receive a separate fresh-engine check targeting depth 24 with an eight-million-node limit. The program exits unsuccessfully on a failed comparison. A single positive time difference is insufficient evidence of a real throughput gain.
+
+Stockfish 18 at depth 14, three lines, one thread and 128 MB ran six short fixtures covering the Modern, Pirc, branches, queen loss and mate. Each row has its own control. Other local work can affect timings.
+
+| Comparison | Control | Candidate | Changed grades out of 58 | Serious differences | Games with changed tactical answers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rules board and legal moves | 29.911 s | 29.706 s | 0 | 0 | 0 |
+| Experimental saved scores | 27.813 s | 22.891 s | 7 | 0 | 1 |
+
+Correction after rechecking the saved output. The mating fixture changed its exercise despite identical grades in that game. All seven grade changes were between good and best. Deeper searches agreed with the candidate five times and the control twice. Four comparisons repeated the same Pirc knight move, so these are not seven independent observations. The largest change in reported accuracy was two percentage points. No production score reuse, lower screening depth or change to the verification budget is justified by this result. Keep the normal method as control for trials on longer games. Repeat timings in alternating order on the target hardware, include uncommon branches and check serious errors, missed tactics, mate and false positives against independent references. These fixtures cannot demonstrate a learning gain.
+
+### Analysis trials and delayed consequences (LR03–05, LR07, LR09–11, LR13)
+
+Learner need. Spend less time grading opponents while retaining the replies that show why a learner decision matters. Preserve the existing assessment method and all saved records. Reuse saved legal continuations and the game board. Provide the three comparisons only after an answer or reveal. Treat material and mate as observations in the displayed example. Never attribute an actual later loss to an earlier decision simply because both occurred in the same game.
+
+Decision. Use the comparison in game review. Read up to 24 half-moves from the snapshot's original analysis only when the saved prefix matches. Stop on invalid moves. Show the first difference from played moves in the opponent response, checkmate or a material change sustained over at least four displayed half-moves. No new search or second practice credit. Short engine lines stay short. Immediate legal mate against the learner takes priority over a potential material gain elsewhere when creating a blunder check. Preserve a verified missed mating opportunity. Normal revalidation can update the prompt for a changed exercise, keeping completed attempts and scheduling history. Monitor delayed recall and error recurrence separately from interface use.
+
+Keep changes to the search strategy experimental. The trial runner rejects disk-backed databases. No automatic analysis or change to the live worker configuration. Use a local Stockfish binary with these commands from the repository root.
+
+- `npm run benchmark:analysis-strategies` compares five methods. Append `-- --mode=learner` to test just opponent verification. The other names are `backwards`, `adjacent`, `single` and `combined`.
+- `npm run benchmark:analysis-strategies -- --workers=3` runs a separate batch throughput comparison using independent in-memory databases and engines. The serial control keeps an engine warm. The candidate takes the longest available game by movetext length. Use wall time for this comparison because concurrent durations overlap.
+- Add `--pgn=/path/to/local.pgn` and set BENCH_PLAYER for a private local sample. Eligible games require a completed result, normal start and a matching player. The script uses sample labels. Keep results private since they can still include move details. Add `--adjudicate` for costly fresh-engine checks on disagreements.
+- Exit status 1 signals failed acceptance or a runtime error. Inspect the JSON and standard error. Require at least 50% less time, unchanged grades and tactical answers, tactical coverage in the sample and no accuracy change over 0.5 points per side. Inspect learner grades separately. Each reported speed is an observation on this host. Do not extrapolate a short run to Unraid or personal learning outcomes.
+
+Local Stockfish 18, depth 14, three candidates, one thread per engine and 128 MB per engine. Six short fixtures, 58 half-moves. The initial five trials preceded the immediate-mate selection fix. The final parallel retest includes that fix and dynamic scheduling.
+
+| Experiment | Time saved | Grade changes | Learner grade changes | Serious differences | Games with different tactical answers |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Backwards position searches | 7.9% | 8 | 3 | 1 | 1 |
+| Skip ordinary opponent error verification | −4.4% | 0 | 0 | 0 | 0 |
+| Resulting position for an unlisted move | −0.6% | 11 | 7 | 1 | 1 |
+| One initial line on opponent turns | 8.4% | 9 | 5 | 1 | 1 |
+| Combined | 16.9% | 10 | 4 | 0 | 1 |
+| Three independent engines | 52.4% | 7 | 5 | 1 | 0 |
+
+Only one opponent verification search occurred in the short control, and the learner trial retained it. That trial provides no estimate for savings from skipping opponent checks. On one separately supplied 46-half-move game, the learner trial reduced opponent verification searches from 19 to 5, retained all 17 learner verification searches and took 29.228 s versus 45.229 s. The three tactical answers and all learner grades matched. Learner accuracy moved by 0.5 percentage points. Opponent accuracy moved by 2.1 points and one opponent grade changed. A fresh depth-21 check agreed with the original good grade. This sample also failed the overall gate.
+
+The parallel run took 13.838 s versus 29.068 s. A fresh depth-24 check on 1.f3 showed a 9.986 percentage point loss, just below the 10-point mistake threshold. Small search differences can move grades across this boundary. Retain the original grading method. Before adoption, compare repeated runs in alternating order on representative games, include missed and allowed tactics and compare against independent deeper evidence. No trial has run over the full installed library.
+
+Local verification passed type checks, the production build, 533 automated tests, 10 focused Chromium and emulated iPhone WebKit journeys and 17 Stockfish 18 checks. The labelled sample had no false tactical selections across six negative cases and no misses across eight positive cases. This checks regressions only. Learning outcomes, physical iPhone behaviour and Unraid throughput remain unverified.
+
+### Optional isolated batches for local analysis
+
+**Purpose check (LR04, LR05, LR09, LR11).** The learner needs overnight reports
+so practice can reflect real mistakes across games. Skipping ordinary opponent
+checks changed training answers in 10 of 17 Black games. Even with agreement on
+the total number of blunders, that could change the lessons. Keep full verification
+for both colours. Avoid cross-game engine state by starting a fresh single-threaded
+Stockfish for each game when concurrency is enabled. Start the longest games
+first, using move count as a simple estimate. The goal is less waiting per batch
+with unchanged evidence relative to an individual fresh search. This does not
+reduce the search budget or promise lower CPU use per game.
+
+**Acceptance evidence.** Three concurrent engines on one disposable database
+matched all 1,057 move records, Black accuracy and all 41 tactical answer entries
+from the prior 17 individual Stockfish 18 references (526 Black moves, depth 14,
+three variations, one thread, 128 MiB hash per engine). This tested the isolated
+searches before queue ordering was tuned. Sleep disrupted that run so it provides
+no usable wall time. The reference here is each game run individually. The original
+serial batch carries search state between games and may differ. No installed
+reports were rewritten. During the first 24 half-moves of these games, 394
+pre-move positions gave 324 distinct histories and 317 distinct board keys.
+Only seven extra matches came from ignoring move order. Retain the legal move
+cache and keep experimental score reuse and reduced opponent checks disabled.
+
+On six short fixtures, queue order took 17.287 s versus 30.274 s serial (42.9%
+saved). Longest first took 13.298 s versus 31.548 s serial (57.8% saved). Both
+runs matched fresh move records and tactical answers. The benchmark rejects
+timings when a timer gap reaches three seconds. These are local measurements,
+not a forecast for Unraid or evidence of improved chess play.
+
+**Decision and safeguards.** Opt in with STOCKFISH_GAME_WORKERS set to 2–4
+and STOCKFISH_THREADS set to 1. Leave the default at 1 for existing installations.
+Each process needs separate hash memory, engine network and CPU capacity.
+Stop prevents new starts while active games finish. A single checkpoint update
+records completed games first even when they finish out of order. Shallow
+verification leaves the game for retry. Reverting to one worker uses the same
+checkpoint and requires no migration. Type checks, 539 automated tests and the
+production build passed, including stop, failure, retry, ordering and a queued
+three-game import. Validate elapsed time and memory on the target host before
+changing defaults. Track serious errors per 100 own moves in later comparable
+games independently of batch throughput.
+
+The final longest-first three-worker run on four Black games from the same
+17-game sample took 40.870 s against 97.271 s for separate fresh serial
+searches (58.0% less elapsed time). All 153 move records and four tactical
+answer entries matched. The largest timer gap was 271 ms. This small timing
+sample overlaps the quality check and is not independent evidence of learning.

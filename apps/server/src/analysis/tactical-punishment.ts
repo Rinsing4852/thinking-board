@@ -46,7 +46,7 @@ export function worthwhileTacticalLine(best: EngineScore, candidate: EngineScore
 }
 
 const VALUES: Record<string, number> = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
-function material(board: Chess, attacker: "w" | "b"): number {
+export function material(board: Chess, attacker: "w" | "b"): number {
   return board.board().flat().reduce((total, piece) => total + (piece ? VALUES[piece.type]! * (piece.color === attacker ? 1 : -1) : 0), 0);
 }
 

@@ -1,3 +1,4 @@
+import {decisionLines} from './decision-lines.js';
 import {worthwhileTacticalLine} from "../analysis/tactical-punishment.js";
 import {completedTrainingReview} from './training-review-link.js';
 import {gameReviewProgress,type ReviewEvent} from "./game-review-progress.js";
@@ -388,6 +389,25 @@ export class GameReplayService {
     const first=rows.find(row=>row.classification==='blunder')??rows.find(row=>row.classification==='mistake')??rows.find(row=>row.classification==='inaccuracy');
     return {analysedMoves:rows.length,totalMoves,complete:rows.length===totalMoves&&totalMoves>0,counts,firstReviewPly:first?first.ply-1:null};
   }
+  // A PGN annotation is display-only. Never add it to answers or to a saved grade.
+  private annotations:{gameId:string;scores:Map<string,string>}|undefined;
+  private annotation(gameId:string,fen:string){
+    if(this.annotations?.gameId!==gameId){
+      const scores=new Map<string,string>();
+      const pgn=this.db.prepare("SELECT original_pgn FROM games WHERE id=?").pluck().get(gameId) as string;
+      if(pgn?.includes('[%eval'))try{
+        const board=new Chess();
+        board.loadPgn(pgn);
+        for(const entry of board.getComments()){
+          const value=entry.comment.match(/\[%eval\s+(#[-+]?\d{1,3}|[-+]?\d{1,3}(?:\.\d{1,3})?)(?:,\d+)?\]/)?.[1];
+          if(value)scores.set(entry.fen,value.startsWith('#')?value:(Number(value)>0?'+':'')+Number(value).toFixed(2));
+        }
+      }catch{scores.clear();}
+      this.annotations={gameId,scores};
+    }
+    return this.annotations.scores.get(fen);
+  }
+
   private response(gameId:string,saved:Saved):GameReplayResponse {
     const content=this.markMateDefences(JSON.parse(saved.content_json),saved.source_revision),state=JSON.parse(saved.state_json) as State;
     const point=this.practicePoint(content.points.find(point=>point.id===state.point),state);
@@ -395,7 +415,9 @@ export class GameReplayService {
     const onBoard=state.phase==="feedback"&&state.answerMove?apply(fen,state.answerMove):null;
     const attempts=this.db.prepare("SELECT checkpoint_id,result FROM game_review_local_attempts WHERE snapshot_id=? ORDER BY rowid").all(saved.snapshot_id) as Array<{checkpoint_id:string;result:string}>;
     const {reviewedIds,...reviewProgress}=gameReviewProgress(content.points.map(point=>point.id),attempts);
-    return {analysisSummary:this.analysisSummary(gameId),reviewProgress,gameId,snapshotId:saved.snapshot_id,savedAt:saved.created_at,version:saved.version,playerColor:content.playerColor,initialFen:content.initialFen,moves:content.moves,
+    const summary=this.analysisSummary(gameId);
+    const imported=content.analysisPending&&!summary&&state.phase==='replay'&&!state.practice?this.annotation(gameId,fen):undefined;
+    return {...(imported?{importedEvaluation:imported}:{}),analysisSummary:summary,reviewProgress,gameId,snapshotId:saved.snapshot_id,savedAt:saved.created_at,version:saved.version,playerColor:content.playerColor,initialFen:content.initialFen,moves:content.moves,
       checkpoints:content.points.map(({matingAnswers:________,answers,answerNotes:_____,teachingLines:______,priorityLoss:_______,prioritySeverity:_________,explanation:_,sourceMoveId:__,repertoireId:___,positionId:____,...point})=>({...point,canRecall:answers.length>0,reviewed:reviewedIds.includes(point.id),
         reviewedInTraining:reviewedIds.includes(point.id)&&attempts.some(event=>event.checkpoint_id===point.id&&event.result==="trained_reviewed"),
         attempts:attempts.filter(attempt=>attempt.checkpoint_id===point.id&&["recalled","after_retry","unverified"].includes(attempt.result)).length,
@@ -404,7 +426,7 @@ export class GameReplayService {
       displayMove:onBoard?state.answerMove:state.ply?content.moves[state.ply-1]!.uci:null,
       tacticalEvidenceAvailable:content.evidenceVersion===1,maxMateIn:mateLimit(this.db,this.game(gameId).profile_id),
       analysisPending:content.analysisPending,updatesAvailable:this.revision(gameId).revision!==saved.source_revision,
-      feedback:state.message||state.phase==="feedback"?{message:state.message,outcome:state.outcome,answers:state.phase==="feedback"?point?.answers??[]:[],explanation:state.phase==="feedback"?(point?.answerNotes?.[state.answerMove??""]??point?.explanation??""):"",...(state.phase==="feedback"&&point?.teachingLines?{teachingLines:point.teachingLines}:{})}:null};
+      feedback:state.message||state.phase==="feedback"?{message:state.message,outcome:state.outcome,answers:state.phase==="feedback"?point?.answers??[]:[],explanation:state.phase==="feedback"?(point?.answerNotes?.[state.answerMove??""]??point?.explanation??""):"",...(state.phase==="feedback"&&point?.teachingLines?{teachingLines:decisionLines(this.db,JSON.parse(saved.source_revision)[0],point.sourceMoveId,content.moves.slice(point.ply,point.ply+24),point.teachingLines)}:{})}:null};
   }
   act(gameId:string,input:GameReplayAction):GameReplayResponse {
     return this.db.transaction(()=>{

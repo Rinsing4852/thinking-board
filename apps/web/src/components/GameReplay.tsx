@@ -1,4 +1,4 @@
-import {conciseExplanation,tacticalExample,tacticalLesson} from '../../../../packages/contracts/src/tactical-lessons';
+import {conciseExplanation,tacticalExample,tacticalLesson,opponentContinuationLabel,betterContinuationLabel} from '../../../../packages/contracts/src/tactical-lessons';
 import { useEffect,useRef,useState } from "react";
 import type { GameReplayAction,GameReplayResponse } from "../../../../packages/contracts/src/api";
 import { get,post } from "../api";
@@ -78,7 +78,10 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
   const teaching=data?.feedback?.teachingLines??[];
   const exampleFen=point&&data?.moves[point.ply]?.fenBefore;
   const example=lesson&&exampleFen&&data?.phase==='feedback'?tacticalExample(exampleFen,defending,teaching):null;
-  const frame=walkthrough?teaching[walkthrough.line]?.steps[walkthrough.step]:null;
+  const activeLine=walkthrough?teaching[walkthrough.line]:undefined;
+  const frame=walkthrough?activeLine?.steps[walkthrough.step]:null;
+  const lineName=(label:string)=>label===opponentContinuationLabel?'After your move':label===betterContinuationLabel?'Alternative':label;
+  const frameMove=frame&&exampleFen?Number(exampleFen.split(' ')[5])+Math.floor(((exampleFen.split(' ')[1]==='b'?1:0)+(walkthrough?.step??0))/2):0;
   const nextPoint=data?.checkpoints.find((point,index)=>point.ply>data.currentPly||(point.ply===data.currentPly&&index>data.checkpoints.findIndex(p=>p.id===data.activeCheckpointId)));
   const practiceControls=data&&!focusedPractice&&<GamePracticeControls key={`${data.snapshotId}-${practiceActive}`} data={data} blocked={blocked}
     onAction={(action,details)=>act(action,details??{},action==='practice_start')}/>;
@@ -110,11 +113,28 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
           </div>}
           <ChessBoard fen={frame?.fen??data.displayFen} orientation={data.playerColor} lastMove={frame?.uci??data.displayMove} ariaLabel="Game replay board"
             interactive={data.phase==="question"&&!blocked&&!walkthrough} onMove={uci=>act("answer",{moveUci:uci})}/>
-          <p className="board-position" role="status">{frame&&walkthrough?`${teaching[walkthrough.line]?.label} · example move ${walkthrough.step+1} of ${teaching[walkthrough.line]?.steps.length}`:data.phase==="feedback"?"Showing the recalled or revealed response":"Game as played"} · Position {data.currentPly} of {data.moves.length}</p>
-          {walkthrough&&frame&&<div className="answer-actions" role="group" aria-label="Engine example controls">
-            <button className="secondary" disabled={walkthrough.step===0} onClick={()=>showWalkthrough({...walkthrough,step:walkthrough.step-1})}>Previous example move</button>
-            <button disabled={walkthrough.step+1>=teaching[walkthrough.line]!.steps.length} onClick={()=>showWalkthrough({...walkthrough,step:walkthrough.step+1})}>Next example move</button>
-            <button className="secondary" onClick={()=>showWalkthrough(null)}>Back to decision</button>
+          <p className="board-position" role="status">{frame&&walkthrough&&activeLine?
+            <>{lineName(activeLine.label)} · <strong>{frameMove}{frame.fen.split(' ')[1]==='b'?'.':'…'}{frame.san}</strong> · {walkthrough.step+1} of {activeLine.steps.length}</>:
+            <>{data.phase==="feedback"?"Showing the recalled or revealed response":"Game as played"} · Position {data.currentPly} of {data.moves.length}</>}</p>
+          {data.importedEvaluation&&!focusedPractice&&!walkthrough&&<small>Imported evaluation · {data.importedEvaluation} for White · unverified</small>}
+          {walkthrough&&frame&&activeLine&&<div className="decision-comparison">
+            <label><span className="sr-only">Compare lines</span><select aria-label="Compare lines" value={walkthrough.line}
+              onChange={event=>showWalkthrough({line:Number(event.target.value),step:0})}>
+              {teaching.map((line,i)=>line.steps.length>0&&<option key={i} value={i}>{lineName(line.label)} · {line.steps[0]!.san}</option>)}
+            </select></label>
+            <div className="answer-actions" role="group" aria-label="Engine example controls">
+            <button className="secondary" disabled={walkthrough.step===0} onClick={()=>showWalkthrough({...walkthrough,step:walkthrough.step-1})} aria-label="Previous example move">Previous</button>
+            <button disabled={walkthrough.step+1>=teaching[walkthrough.line]!.steps.length} onClick={()=>showWalkthrough({...walkthrough,step:walkthrough.step+1})} aria-label="Next example move">Next</button>
+            <button className="secondary" onClick={()=>showWalkthrough(null)} aria-label="Back to decision">Back</button>
+            </div>
+            {activeLine.steps.length>4&&<input type="range" aria-label="Move in comparison" min={0} max={activeLine.steps.length-1}
+              value={walkthrough.step} onChange={event=>setWalkthrough({...walkthrough,step:Number(event.target.value)})}/>}
+            <div aria-live="polite">
+              {activeLine.difference&&(walkthrough.step===activeLine.difference.step?<p>{activeLine.difference.text}</p>:
+                <button className="text-button" onClick={()=>showWalkthrough({...walkthrough,step:activeLine.difference!.step})}>Where the game differed</button>)}
+              {activeLine.outcome&&(walkthrough.step>=activeLine.outcome.step?<p>{activeLine.outcome.text}</p>:
+                <button className="text-button" onClick={()=>showWalkthrough({...walkthrough,step:activeLine.outcome!.step})}>Show consequence</button>)}
+            </div>
           </div>}
           {!focusedPractice&&!walkthrough&&!practiceActive&&<><div className="answer-actions" role="group" aria-label="Game replay controls">
             <button className="secondary" disabled={blocked||Boolean(walkthrough)||data.currentPly===0} onClick={()=>act("previous")}>Previous move</button>
@@ -146,8 +166,8 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
                   <p><strong>Checking habit:</strong> {lesson.habit}</p>
                 </section>}<p>Accepted in this saved review: {data.feedback.answers.map(answer=>answer.san).join(", ")}</p><p>{conciseExplanation(data.feedback.explanation)}</p>
                 {teaching.some(line=>line.steps.length>0)&&<details className="game-teaching-lines"><summary>Understand this decision on the board</summary>
-                  <p>Compare short saved engine examples on this board. These continuations show possible play, not what necessarily happened in the game.</p>
-                  <div className="answer-actions">{teaching.map((line,index)=>line.steps.length>0&&<button className="secondary" key={index} disabled={blocked} onClick={()=>showWalkthrough({line:index,step:0})}>{line.label}</button>)}</div>
+                  <p>Compare the game with possible Stockfish lines. Later decisions can change the outcome.</p>
+                  <div className="answer-actions">{teaching.map((line,index)=>line.steps.length>0&&<button className="secondary" key={index} disabled={blocked} onClick={()=>showWalkthrough({line:index,step:0})}>{lineName(line.label)}</button>)}</div>
                 </details>}
                 <p>{focusedPractice?'Saved to the source game.':practiceActive?"Continue moves to the next selected practice position. Answers and retries stay with this game.":"Continue replays the game move."}</p>
                 <div className="answer-actions"><button className="secondary" disabled={blocked} onClick={()=>act("retry",{},true)}>Try again in this game</button>

@@ -1,3 +1,4 @@
+import {EngineReplay,parseUciMove} from './engine-replay.js';
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import readline from "node:readline";
 
@@ -59,15 +60,6 @@ export function parseInfoLine(line: string): ParsedInfo | null {
   };
 }
 
-function parseUciMove(value: string): { from: string; to: string; promotion?: string } {
-  if (!/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(value)) throw new Error(`Invalid UCI move: ${value}`);
-  return {
-    from: value.slice(0, 2),
-    to: value.slice(2, 4),
-    ...(value.length === 5 ? { promotion: value.slice(4, 5) } : {}),
-  };
-}
-
 function pvToSan(fen: string, pv: string[]): string[] {
   const board = new Chess(fen);
   const san: string[] = [];
@@ -84,6 +76,7 @@ function pvToSan(fen: string, pv: string[]): string[] {
 }
 
 export class UciEngine {
+  private readonly replay:EngineReplay;
   private process: ChildProcessWithoutNullStreams | null = null;
   private listeners = new Set<(line: string) => void>();
   private failureListeners = new Set<(error: Error) => void>();
@@ -96,7 +89,8 @@ export class UciEngine {
     private readonly binary: string,
     private readonly threads: number,
     private readonly hashMb: number,
-  ) {}
+    reuseBoards=true,
+  ) {this.replay=new EngineReplay(reuseBoards);}
 
   get name(): string {
     return this.engineName;
@@ -124,17 +118,13 @@ export class UciEngine {
   ): Promise<EngineAnalysis> {
     await this.initialize();
     if (this.analyzing) throw new Error("Stockfish analysis is already running");
-    const board = new Chess(history?.initialFen??fen);
-    if(history) {
-      for(const move of history.moves)board.move(parseUciMove(move));
-      if(board.fen()!==new Chess(fen).fen())throw new Error("Game history does not match the requested position");
-    }
+    const board = history?this.replay.position(fen,history):new Chess(fen);
     const terminal=history?board.isCheckmate()||board.isStalemate()||board.isInsufficientMaterial()
       ||Boolean(history.drawClaimed&&board.isDraw()):board.isGameOver();
     if (terminal) return this.terminalAnalysis(board, depth);
 
     this.analyzing = true;
-    const legalRoots=new Set(board.moves({verbose:true}).map(move=>`${move.from}${move.to}${move.promotion??""}`));
+    const legalRoots=this.replay.legalMoves(board);
     const expected=Math.min(searchMoves.length?1:multiPv,searchMoves.length||legalRoots.size);
     let pending:ParsedInfo[]=[];
     let completed:ParsedInfo[]=[];

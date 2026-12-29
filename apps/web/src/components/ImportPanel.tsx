@@ -63,7 +63,7 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
       setBusy(true);
       setStatus(current.status === "queued"
         ? "Your game is waiting for the local engine."
-        : `Analysing game ${Math.min(current.progressCurrent + 1, current.progressTotal)} of ${current.progressTotal} locally…`);
+        : `Analysing locally · ${current.progressCurrent} of ${current.progressTotal} complete`);
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   };
@@ -280,7 +280,7 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
             <button onClick={() => void retryAnalysis()}>Retry analysis</button>
           ) : (
             <div><progress value={job.progressCurrent} max={Math.max(1, job.progressTotal)} /><small>{job.progressCurrent} of {job.progressTotal} games completed</small>
-              <button className="secondary" onClick={()=>void post<{message:string}>(`/api/v1/jobs/${job.id}/stop`).then(r=>setStatus(r.message)).catch(e=>setStatus(e.message))}>Stop after current game</button></div>
+              <button className="secondary" onClick={()=>void post<{message:string}>(`/api/v1/jobs/${job.id}/stop`).then(r=>setStatus(r.message)).catch(e=>setStatus(e.message))}>Stop after active games</button></div>
           )}
         </div>
       )}

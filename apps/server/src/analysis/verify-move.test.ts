@@ -30,3 +30,17 @@ describe("adaptive move verification",()=>{
   await verifyMove({analyze},fen,"e2e4",28,3);expect(analyze.mock.calls[0]?.[1]).toBe(28);
  });
 });
+
+it("retries just the shallow search with the same history and bounds",async()=>{
+ const history={initialFen:fen,moves:[]};
+ const analyze=vi.fn().mockResolvedValueOnce({lines:[line("d2d4",0)]})
+   .mockResolvedValueOnce({lines:[line("e2e4",90,10)]})
+   .mockResolvedValueOnce({lines:[line("e2e4",-25,15)]});
+ const checked=await verifyMove({analyze},fen,"e2e4",14,3,history);
+ expect(analyze).toHaveBeenCalledTimes(3);
+ expect(analyze.mock.calls[1]).toEqual([fen,18,1,["e2e4"],undefined,VERIFICATION_NODES,history]);
+ expect(analyze.mock.calls[2]).toEqual(analyze.mock.calls[1]);
+ expect(checked.analysis.depth).toBe(15);
+ expect(checked.best.moveUci).toBe("d2d4");
+ expect(checked.played.centipawnsWhite).toBe(-25);
+});

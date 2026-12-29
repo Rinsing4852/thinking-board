@@ -2707,6 +2707,64 @@ describe("vertical slice", () => {
     }finally{search.mockRestore();}
   });
 
+  it("analyses a requested batch in fresh engines and skips completed reports",async()=>{
+    const settings={...config(true,false),stockfishGameWorkers:2};
+    const app=await buildApp(settings);apps.push(app);
+    const pgn=[FOOLS_MATE,FOOLS_MATE.replace("Bob","Carol").replace("f3","f4"),
+      FOOLS_MATE.replace("Bob","Dan").replace("e5","e6")].join("\n\n");
+    const imported=await app.inject({method:"POST",url:"/api/v1/imports/pgn",payload:{pgn,playerName:"Alice"}});
+    expect(imported.json().imported).toBe(3);
+    const engines=new Set<UciEngine>();
+    const original=UciEngine.prototype.analyze;
+    const spy=vi.spyOn(UciEngine.prototype,"analyze").mockImplementation(async function(this:UciEngine,...args){
+      engines.add(this);
+      return original.apply(this,args);
+    });
+    try{
+      const job=await requestAllAnalysis(app);
+      await waitForCompleted(app,job);
+      expect(engines.size).toBe(3);
+      const response=await app.inject({method:"GET",url:"/api/v1/jobs/"+job});
+      expect(response.json()).toMatchObject({progressCurrent:3,progressTotal:3});
+      const repeat=await app.inject({method:"POST",url:"/api/v1/games/analysis",payload:{all:true}});
+      expect(repeat.json()).toMatchObject({queued:0,alreadyAnalyzed:3});
+    }finally{spy.mockRestore();}
+  });
+
+  it("finishes later games after shallow verification and retries only the unfinished game",async()=>{
+    const settings=config(true,false),app=await buildApp(settings);apps.push(app);
+    const pgn=[FOOLS_MATE,FOOLS_MATE.replace("Bob","Carol").replace("f3","f4")].join("\n\n");
+    await app.inject({method:"POST",url:"/api/v1/imports/pgn",payload:{pgn,playerName:"Alice"}});
+    const db=new BetterSqlite3(settings.databasePath);
+    const ids=db.prepare("SELECT id FROM games ORDER BY black_name").pluck().all() as string[];
+    expect(ids).toHaveLength(2);
+    const original=UciEngine.prototype.analyze;
+    let shallow=0;
+    const search=vi.spyOn(UciEngine.prototype,"analyze").mockImplementation(async function(this:UciEngine,...args){
+      const result=await original.apply(this,args);
+      if(args[5]&&shallow<2){
+        shallow++;
+        return {...result,lines:result.lines.map(line=>({...line,depth:1}))};
+      }
+      return result;
+    });
+    try{
+      const job=(await app.inject({method:"POST",url:"/api/v1/games/analysis",payload:{gameIds:ids}})).json().id;
+      const url="/api/v1/jobs/"+job;
+      await vi.waitFor(async()=>expect((await app.inject({method:"GET",url})).json()).toMatchObject({
+        status:"failed",progressCurrent:1,progressTotal:2,error:expect.stringContaining("1 of 2 games completed")
+      }),{timeout:5000});
+      const report=async(id:string)=> (await app.inject({method:"GET",url:"/api/v1/games/"+id+"/quality"})).json();
+      expect(await report(ids[0]!)).toBeNull();
+      const saved=await report(ids[1]!);expect(saved).toBeTruthy();
+      expect((await app.inject({method:"POST",url:url+"/retry"})).statusCode).toBe(202);
+      await waitForCompleted(app,job);
+      expect(await report(ids[0]!)).toBeTruthy();
+      expect(await report(ids[1]!)).toEqual(saved);
+      expect(db.prepare("SELECT COUNT(*) FROM analysis_runs WHERE game_id=?").pluck().get(ids[1])).toBe(1);
+    }finally{search.mockRestore();db.close();}
+  });
+
   it("includes matching game history in baseline, played-move and verification searches",async()=>{
     const calls:Parameters<UciEngine["analyze"]>[]=[];
     const original=UciEngine.prototype.analyze;

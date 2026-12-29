@@ -529,3 +529,43 @@ describe('[G3_REVIEW_LINK] Today practice links to source game decisions',()=>{
     finish(f,fresh.attemptId);expect(f.db.prepare('SELECT * FROM game_review_local_attempts').all()).toHaveLength(0);
   });
 });
+
+it('shows only the current imported position evaluation without grading or starting analysis',()=>{
+ const f=setup('white','1. e4 {[%eval 0.35]} e5 {[%eval -0.12]} 2. Nf3 {[%eval bad]} Nc6 *');
+ let state=f.replay.get(f.gameId);
+ expect(state.importedEvaluation).toBeUndefined();
+ state=act(f.replay,state,'next');
+ expect(state.importedEvaluation).toBe('+0.35');
+ state=act(f.replay,state,'next');
+ expect(state.importedEvaluation).toBe('-0.12');
+ state=act(f.replay,state,'next');
+ expect(state.importedEvaluation).toBeUndefined();
+ expect(state.analysisPending).toBe(true);
+ expect(f.db.prepare('SELECT count(*) FROM jobs').pluck().get()).toBe(0);
+ expect(f.db.prepare('SELECT count(*) FROM game_move_quality').pluck().get()).toBe(0);
+});
+
+it('extends a saved decision past eight half-moves and keeps played and hypothetical replies separate',()=>{
+ const f=setup('white','1. e4 c5 2. Nf3 d6 *','1. e4 c5 *');
+ const move=analysis(f,1,[['d2d4','d4',50,null]]);
+ const after=f.db.prepare('SELECT to_position_id FROM moves WHERE id=?').pluck().get(move.id);
+ const board=new Chess();
+ board.loadPgn('1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 Nb8 10. d4 Nbd7 11. Nbd2 Bb7 12. Bc2 Re8');
+ const pv=board.history({verbose:true}).slice(1).map(m=>m.lan);
+ f.db.prepare("INSERT INTO position_analyses(id,run_id,position_id,centipawns_white,depth) VALUES ('after','analysis-1',?,0,14)").run(after);
+ f.db.prepare("INSERT INTO engine_lines(id,position_analysis_id,rank,move_uci,move_san,centipawns_white,pv_uci_json,pv_san_json) VALUES ('reply','after',1,'e7e5','e5',0,?,'[]')").run(JSON.stringify(pv));
+ let state=f.replay.get(f.gameId);
+ state=act(f.replay,state,'jump',{ply:0,checkpointId:state.checkpoints.find(p=>p.kind==='engine')!.id});
+ expect(state.feedback).toBeNull();
+ state=act(f.replay,state,'reveal');
+ const lines=state.feedback!.teachingLines!;
+ expect(lines[1]?.steps).toHaveLength(24);
+ expect(lines[1]?.steps.at(-1)?.fen).toBe(board.fen());
+ expect(lines[1]?.difference).toMatchObject({step:1,text:expect.stringContaining('1…c5')});
+ expect(lines[2]?.steps.map(m=>m.san)).toEqual(['e4','c5','Nf3','d6']);
+ expect(lines[2]?.outcome).toBeUndefined();
+ expect(f.replay.get(f.gameId).version).toBe(state.version);
+ // Never splice in a different saved prefix.
+ f.db.prepare("UPDATE engine_lines SET pv_uci_json=? WHERE id='reply'").run(JSON.stringify(['c7c5']));
+ expect(f.replay.get(f.gameId).feedback!.teachingLines![1]!.steps).toHaveLength(8);
+});

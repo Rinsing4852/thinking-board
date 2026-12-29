@@ -1,3 +1,5 @@
+import type {SearchTrial} from './search-trial.js';
+import type {GameOpeningCache} from './game-opening-cache.js';
 import { verificationReason, verifyMove, type VerificationEvidence } from "./verify-move.js";
 import { assessMove, QUALITY_VERSION } from "./move-quality.js";
 import { Chess } from "chess.js";
@@ -65,11 +67,12 @@ export class AnalysisService {
   private readonly whatChanged: WhatChangedGenerator;
   private readonly v1: V1Generator;
 
-  constructor(private readonly db: SqliteDatabase, private readonly config: AppConfig) {
+  constructor(private readonly db: SqliteDatabase, private readonly config: AppConfig, private readonly openingCache?:GameOpeningCache, reuseBoards=true, private readonly trial?:SearchTrial) {
+    if((trial||openingCache)&&!db.memory)throw new Error("Experimental analysis requires a disposable in-memory database");
     this.engine = new UciEngine(
       config.stockfishBinary,
       config.stockfishThreads,
-      config.stockfishHashMb,
+      config.stockfishHashMb,reuseBoards,
     );
     this.candidates = new CandidateGenerator(db);
     this.whatChanged = new WhatChangedGenerator(db);
@@ -123,11 +126,21 @@ export class AnalysisService {
     return { analyzed, items };
   }
 
+  async analyzeIsolated(gameId:string):Promise<number>{
+    const service=new AnalysisService(this.db,this.config);
+    try {
+      return (await service.analyzeGames([gameId],()=>{})).items;
+    } finally {
+      await service.close();
+    }
+  }
+
   async close(): Promise<void> {
     await this.engine.close();
   }
 
   private async analyzeGame(gameId: string): Promise<number> {
+    this.trial?.begin(this.db,gameId);
     const runId = id();
     this.db.prepare(`
       INSERT INTO analysis_runs(
@@ -156,12 +169,15 @@ export class AnalysisService {
       const histories=new Map(positions.map(position=>[position.id,{initialFen,moves:moves.slice(0,position.ply_index).map(move=>move.uci),
         drawClaimed:result==="1/2-1/2"&&position.ply_index===moves.length}]));
       const scores = new Map<string, StoredScore>();
-      for (const position of positions) {
-        const analysis = await this.engine.analyze(
-          position.fen,
-          this.config.stockfishDepth,
-          this.config.stockfishMultiPv,[],undefined,undefined,histories.get(position.id),
-        );
+      for (const position of this.trial?.backwards?[...positions].reverse():positions) {
+        const history=histories.get(position.id)!;
+        const side=position.fen.split(' ')[1]==='w'?'white':'black';
+        const count=this.trial?.candidates(side,this.config.stockfishMultiPv)??this.config.stockfishMultiPv;
+        const evaluate=()=>this.engine.analyze(position.fen,this.config.stockfishDepth,count,[],undefined,undefined,history);
+        const search=()=>this.trial?this.trial.measure('position',side,evaluate):evaluate();
+        const analysis = this.openingCache
+          ? await this.openingCache.lookup(this.config,this.engine.name,position.fen,history,search)
+          : await search();
         const best = analysis.lines[0];
         if (!best) throw new Error(`No engine line for position ${position.ply_index}`);
         const positionAnalysisId = id();
@@ -236,12 +252,15 @@ export class AnalysisService {
         `).get(before.positionAnalysisId, move.uci) as {
           centipawns_white: number | null; mate_in_white: number | null;
         } | undefined;
-        const searchedLine = storedLine ? null : (await this.engine.analyze(
+        const adjacent=this.trial?.adjacent?scores.get(move.to_position_id):undefined;
+        const restricted=()=>this.engine.analyze(
           move.from_fen,
           this.config.stockfishDepth,
           1,
           [move.uci],undefined,undefined,histories.get(move.from_position_id),
-        )).lines[0];
+        );
+        const searchedLine=storedLine?null:adjacent?{...adjacent}:(await (this.trial?
+          this.trial.measure('played',move.mover_color,restricted):restricted())).lines[0];
         let played: EngineScore = storedLine
           ? { centipawnsWhite: storedLine.centipawns_white, mateInWhite: storedLine.mate_in_white }
           : searchedLine ?? (() => { throw new Error(`No played-move score for ply ${move.ply}`); })();
@@ -249,8 +268,11 @@ export class AnalysisService {
         const initial=assessMove(before,played,move.mover_color,leading.move_uci===move.uci);
         const reason=verificationReason(before,played,scores.get(move.to_position_id),move.mover_color);
         let verification:VerificationEvidence|null=null;
-        if(reason) {
-          const checked=await verifyMove(this.engine,move.from_fen,move.uci,this.config.stockfishDepth,this.config.stockfishMultiPv,histories.get(move.from_position_id));
+        if(reason&&(!this.trial||this.trial.verify(move.mover_color,reason))) {
+          const trial=this.trial;
+          const engine=trial?{analyze:(...args:Parameters<UciEngine['analyze']>)=>
+            trial.measure('verification',move.mover_color,()=>this.engine.analyze(...args))}:this.engine;
+          const checked=await verifyMove(engine,move.from_fen,move.uci,this.config.stockfishDepth,this.config.stockfishMultiPv,histories.get(move.from_position_id));
           played=checked.played;
           before.centipawnsWhite=checked.best.centipawnsWhite;
           before.mateInWhite=checked.best.mateInWhite;
@@ -334,8 +356,13 @@ export class AnalysisService {
         FROM engine_lines WHERE position_analysis_id=? AND move_uci!='(none)' ORDER BY rank`).all(beforeScore.positionAnalysisId) as StoredLine[] : [];
       const missed = this.acceptablePunishments(move, choices, true);
       if (missed.length || accepted.length) {
-        this.insertTrainingItem(gameId, game.profile_id, move, missed.length ? missed : accepted, assessment.centipawn_loss,
-          'blunder_check', missed.length ? 'missed_opportunity' : 'safety');
+        // A speculative gain later in a different line must not hide a legal
+        // checkmate on the very next move. Keep a missed mating win distinct.
+        const immediate=accepted.filter(line=>line.proof.kind==='forced_mate'&&line.proof.mateIn===1&&line.move_san.endsWith('#'));
+        const attack=missed.length>0&&(!immediate.length||missed[0]!.proof.kind==='forced_mate');
+        const choicesForCard=attack?missed:immediate.length?immediate:accepted;
+        this.insertTrainingItem(gameId, game.profile_id, move, choicesForCard, assessment.centipawn_loss,
+          'blunder_check', attack ? 'missed_opportunity' : 'safety');
         generated += 1;
       }
       if (accepted.length) {
@@ -403,7 +430,7 @@ export class AnalysisService {
         {centipawnsWhite:line.centipawns_white,mateInWhite:line.mate_in_white}, opponent,
       )) continue;
       result.push({
-        ...line, categories, loss: Math.max(0, Math.round(loss)),
+        ...line, move_san:applied.san, categories, loss: Math.max(0, Math.round(loss)),
         captured: applied.captured ?? null, threatened, proof,
       });
     }

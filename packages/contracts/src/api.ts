@@ -1123,6 +1123,7 @@ export interface GameReplayCheckpoint {
   attempts:number; recalled:boolean;
 }
 export interface GameReplayResponse {
+  importedEvaluation?:string;
   analysisSummary?:null|{analysedMoves:number;totalMoves:number;complete:boolean;counts:{inaccuracy:number;mistake:number;blunder:number};firstReviewPly:number|null};
   gameId:string; snapshotId:string; savedAt:string; version:number; playerColor:Color;
   initialFen:string; moves:GameReplayMove[]; checkpoints:GameReplayCheckpoint[];
@@ -1290,6 +1291,8 @@ export interface DailyPracticePlan {
 }
 
 export interface GameReviewTeachingLine {
+  difference?:{step:number;text:string};
+  outcome?:{step:number;text:string};
   label: string;
   steps: Array<{fen:string;uci:string;san:string}>;
 }
