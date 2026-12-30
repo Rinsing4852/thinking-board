@@ -1,3 +1,4 @@
+import {CoachChoices} from './MoveCoach';
 import {RecognitionCheck} from './RecognitionCheck';
 import {PersonalPlanDetails} from './PersonalPlanDetails';
 import {FocusTransfer} from './FocusTransfer';
@@ -56,6 +57,9 @@ export function LearningFocus({completed,initialPlan,refreshToken,gameDays,onSta
  <details><summary>Supporting games and evidence</summary>
 <p>{plan.message}</p><p>The daily plan uses this focus when positions are due. Saved sessions keep their original selection.</p><p>{plan.gameDays===null?'All dates':`Last ${plan.gameDays} days`} · {plan.timeControl} · {plan.eligibleGames} comparable games. Different engine settings and time controls stay separate; platform ratings are not compared.</p>
  <label>Focus time control<select value={control||plan.timeControl||''} onChange={e=>setControl(e.target.value)}>{plan.timeControls.map(value=><option key={value}>{value}</option>)}</select></label>
+ {plan.personalPlan?.evidenceStatus!=='superseded'&&<CoachChoices title="Which checking habit should I practise?" endpoint="lesson"
+   key={JSON.stringify([plan.focus.id,plan.focus.itemIds,plan.gameDays,plan.timeControl])}
+   input={{area:'plan',topic:plan.focus.id,days:plan.gameDays??undefined,control:plan.timeControl??undefined}}/>}
  <ul>{plan.focus.sources.map(source=><li key={source.gameId}><a href={sourceLink(source)}>{source.white} – {source.black}</a> · {new Date(source.playedAt).toLocaleDateString()}</li>)}</ul>
 
 

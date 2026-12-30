@@ -42,7 +42,7 @@ export function GameQualityProgress({profileEpoch,refreshToken,onOpenGames,onOpe
           {data.cohorts.length>1&&<label>Analysis settings<select value={data.cohort??""} onChange={e=>{setCohort(e.target.value);setControl("");setPlatform('');setTopic('');}}>{data.cohorts.map((c,index)=><option key={c.id} value={c.id}>{c.engine} · depth {c.depth} · {c.ruleVersion==="chances-v1"?"original method":"verified method"} · group {index+1}</option>)}</select></label>}
         </div>
       {data.development&&<Development data={data.development} topic={topic} select={setTopic} open={onOpenGame} start={setRound}/>}
-      {data.weekly&&<WeeklyCoach data={data} open={onOpenGame} start={setRound} topic={topic} select={setTopic}/>}
+      {data.weekly&&<WeeklyCoach color={color} data={data} open={onOpenGame} start={setRound} topic={topic} select={setTopic}/>}
       {recent?.games?<>
         {!data.weekly&&<p>Your latest {recent.games} eligible games by date played{previous?.games?`, compared with the previous ${previous.games}.`:' · baseline until more games are analysed.'}</p>}
         {data.weekly?<details><summary>Compare all weekly measures</summary><GameMeasures recent={recent} previous={data.previous}/></details>:<GameMeasures recent={recent} previous={data.previous}/>}

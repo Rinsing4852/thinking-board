@@ -1482,3 +1482,10 @@ body:has(.decision-comparison) .site-header {background:#101512}
 .analysis-link,.analysis-link:visited {color:var(--lime); min-height:44px;}
 .analysis-receipt strong {color:var(--ink);}
 .analysis-receipt button {min-height:44px; flex-shrink:0;}
+
+.coach-settings, .coach-rating { min-width:0; overflow-wrap:anywhere; }
+.coach-settings label, .coach-rating label { display:block; margin-block: .75rem; }
+.coach-settings textarea, .coach-settings select { display:block; width:100%; max-width:100%; box-sizing:border-box; margin-block:.4rem; font-size:1rem; }
+.coach-settings textarea { resize:vertical; }
+.coach-settings summary { cursor:pointer; padding-block:.6rem; }
+.coach-rating input[type=number] { width:5rem; margin-inline:.5rem; }

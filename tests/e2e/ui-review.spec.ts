@@ -553,3 +553,37 @@ test('cancels an opening-settings draft without saving it and restores current v
  await settings.getByRole('button',{name:'Change',exact:true}).click();
  await expect(level).toHaveValue('1600');
 });
+
+test('edits and restores separate coaching prompts while AI is off',async({page},info)=>{
+  const playerName='Prompt learner '+info.project.name+' '+info.retry;
+  const imported=await(await page.request.post('/api/v1/imports/pgn',{data:{playerName,pgn:`[White "${playerName}"]\n[Black "Rival"]\n\n1. e4 e5 *`}})).json();
+  await page.request.post('/api/v1/profiles/'+imported.profileId+'/activate');
+  await page.goto('/#profile');
+  const section=page.locator('.coach-settings');
+  const open=async()=>{
+    await section.locator('summary').first().click();
+    await expect(section).toContainText('AI is off');
+  };
+  await open();
+  const area=section.getByRole('combobox',{name:'Coaching area'});
+  const prompt=section.getByRole('textbox',{name:'Coach prompt'});
+  const initial=await prompt.inputValue();
+  await area.selectOption('opening');
+  const original=await prompt.inputValue();
+  const save=async()=>{
+    await section.getByRole('button',{name:'Save coaching settings'}).click();
+    await expect(section.getByRole('status')).toHaveText('Saved for this player.');
+  };
+  await prompt.fill('Check development first.');
+  await save();
+  await page.reload();await open();
+  await expect(prompt).toHaveValue(initial);
+  await area.selectOption('opening');
+  await expect(prompt).toHaveValue('Check development first.');
+  await section.getByText('Previous versions').click();
+  await section.getByRole('button',{name:'Restore revision 0'}).click();
+  await save();await expect(prompt).toHaveValue(original);
+  await section.getByText('Model recommendation').click();
+  await expect(section).toContainText('No model has qualified');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});

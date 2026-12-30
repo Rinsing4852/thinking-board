@@ -104,6 +104,8 @@ test('[G3_COACH_UI] [G3_UI] explains a recurring weakness, links its games and s
  await expect(focus.getByRole('table',{name:'Serious errors at choice'})).toContainText('2 games · 4 own moves');
 
  await focus.getByText('Supporting games and evidence',{exact:true}).click();await expect(focus.getByRole('link')).toHaveCount(3);
+ await focus.getByText('Which checking habit should I practise?').click();
+ await expect(focus.locator('details').filter({has:page.locator('summary',{hasText:'Which checking habit'})}).last().getByRole('listitem').first()).toBeVisible();
  await focus.screenshot({path:info.outputPath('learning-focus.png')});
  const target=focus.getByRole('link').first();await target.click();
  await expect(page.getByRole('grid',{name:'Game replay board',exact:true})).toBeVisible();

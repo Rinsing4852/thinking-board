@@ -609,7 +609,8 @@ for release notes.
 | `MEANINGFUL_LOSS_CP` | `150` | Legacy compatibility setting; does not change current move grades |
 | `LICHESS_API_TOKEN` | empty | Server-side token for Lichess Explorer and private/unlisted Study imports; use `study:read` for Study access |
 | `COACH_HOST` | empty | Optional local Ollama host on port 11434, either `ollama`, loopback or a private IPv4 address |
-| `COACH_MODEL` | empty | Name of an already installed local model |
+| `COACH_MODEL` | empty | Default installed local model, for example `gemma3:4b` |
+| `COACH_TRIAL_MODELS` | empty | Comma-separated additional installed local model tags, up to five |
 
 ### Optional move clues
 
@@ -617,11 +618,28 @@ Open **What changes after…?** under the leading opening suggestion or a
 revealed game answer. Local chess rules generate the clues. For optional
 prioritisation, use a trusted, offline Ollama instance on a private network.
 Set both coach variables on Thinking Board and restart the container. No
-model is installed automatically. Only an explicit request sends the generated
-clue sentences to this host over local HTTP. No PGN, FEN, usernames or history
-are included. The response can select one clue by index. Invalid responses,
+model is installed automatically. Only an explicit request sends your edited
+instruction and the available clues or practice actions to this host over
+local HTTP. They can include aggregated lesson counts. The app omits PGN,
+FEN and account names. Keep private details out of prompts.
+The response can select one existing suggestion by index. Invalid responses,
 busy requests or a 12-second timeout leave the original list in place.
 Clear either variable to disable AI. Training and analysis work without it.
+
+Under **Profile → Optional AI coaching**, choose Game review, Opening moves,
+Weekly coaching or Training plan. Edit, save or restore a prompt. Each area
+keeps ten previous versions per player. Use the weekly lesson or Today’s
+supporting games and evidence for practice suggestions.
+
+To compare a new local model, add its distinct version tag to the trial list,
+restart, select the model in one area and save. The app remembers the chosen
+index for each set of clues. Use **Compare with standard advice** to score
+both first suggestions on the same example. Re-rating replaces that score.
+The recommendation is recalculated on loading settings for the saved prompt.
+Only rated local models are eligible. It never downloads or changes models.
+Scores describe usefulness for the examples you chose. Different models may
+have different samples. Use the same cases and model-specific version tags
+for a fair comparison. No paid API is integrated.
 
 ### Optional faster batches
 

@@ -1,3 +1,4 @@
+import {CoachChoices} from './MoveCoach';
 import {Chess} from 'chess.js';
 import {useEffect,useRef,useState} from 'react';
 import type {GameQualityTrends,WeeklyLesson,WeeklyExample,TrainingAnswerResponse} from '../../../../packages/contracts/src/api';
@@ -9,7 +10,7 @@ const format=(value:number|null,unit='')=>value===null?'—':value.toFixed(1)+un
 const date=(value:number)=>new Date(value).toLocaleDateString(undefined,{day:'numeric',month:'short'});
 const status={excellent:'Solved',partial:'Partial',incorrect:'Missed',revealed:'Answer shown'};
 
-export function WeeklyCoach({data,open,start,topic,select}:{
+export function WeeklyCoach({data,open,start,topic,select,color}:{color:string;
   data:GameQualityTrends;open:(id:string,ply:number)=>void;start:(round:WeeklyRound)=>void;
   topic:string;select:(id:string)=>void;
 }){
@@ -44,6 +45,8 @@ export function WeeklyCoach({data,open,start,topic,select}:{
         <h2>{lesson.title}</h2>
         <p>{recent.games>0?'Seen in '+lesson.games+' of '+recent.games+' games':'No new games yet'}{previous.games>0?' · previous week '+lesson.previousGames+' of '+previous.games:''}</p>
         <p>{lesson.habit}</p>
+        <CoachChoices key={JSON.stringify([end,lesson.id,color])} title="What should I work on first?" endpoint="lesson"
+          input={{area:'weekly',topic:lesson.id,control:data.timeControl??undefined,cohort:data.cohort??undefined,platform:data.platform??undefined,color:color||undefined}}/>
         {items.length>0&&<>
           <progress aria-label="Positions practised" max={items.length} value={items.length-fresh.length}/>
           <p>{items.length-fresh.length} of {items.length} practised · {items.filter(e=>e.first==='excellent').length} solved on the first attempt</p>

@@ -1,5 +1,7 @@
 import {gameExercises,practiceToday} from './training/practice-progress.js';
-import {coach} from './move-coach.js';
+import {advise,moveClues,reviewClues} from './move-coach.js';
+import {CoachSettings} from './coach-settings.js';
+import {areas,type Area,type Rating,type Revision} from '../../../packages/contracts/src/coach.js';
 import { DefencePractice } from './games/defence-round.js';
 import { AnalysisSchedule, type Sources } from './jobs/analysis-schedule.js';
 import {mateLimit,saveMateLimit} from './training/mate-preference.js';
@@ -252,12 +254,74 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     });
 
 
-  app.post('/api/v1/coach/move',{schema:{body:{type:'object',additionalProperties:false,required:['fen','uci'],properties:{
-    fen:{type:'string',maxLength:120},uci:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'},ask:{type:'boolean'}
-  }}}},async(request,reply)=>{
-    const {fen,uci,ask}=request.body as {fen:string;uci:string;ask?:boolean};
-    try{return await coach(fen,uci,ask===true);}
-    catch{return reply.code(400).send({error:'This move is unavailable in this position.'});}
+  const player=()=>activeProfileId(database.connection);
+  app.get('/api/v1/coach/settings',async(_,reply)=>{
+    const id=player();
+    if(!id)return reply.code(400).send({error:'Select a player.'});
+    return new CoachSettings(database.connection,id).settings();
+  });
+  app.post<{Body:Revision & {area:Area;profileId:string}}>('/api/v1/coach/settings',{schema:{body:{
+    type:'object',additionalProperties:false,required:['profileId','area','version','model','prompt'],
+    properties:{profileId:{type:'string'},area:{enum:areas},version:{type:'integer',minimum:0},model:{type:'string',maxLength:100},prompt:{type:'string',maxLength:800}}
+  }}},async({body},reply)=>{
+    if(body.profileId!==player())return reply.code(409).send({error:'Player changed. Reload Profile.'});
+    const {area,profileId,prompt,version,model}=body;
+    try{return new CoachSettings(database.connection,profileId).save(area,{prompt,version,model});}
+    catch(e){return reply.code(409).send({error:e instanceof Error?e.message:'Could not save prompt.'});}
+  });
+  const grade={type:'integer',minimum:0,maximum:10};
+  app.post<{Body:Rating & {ticket:string}}>('/api/v1/coach/rate',{schema:{body:{
+    type:'object',additionalProperties:false,required:['ticket','baseline','score','critical'],
+    properties:{ticket:{type:'string',pattern:'^[a-f0-9]{64}:[a-f0-9]{64}$'},baseline:grade,score:grade,critical:{type:'boolean'}}
+  }}},async({body},reply)=>{
+    const id=player();
+    if(!id)return reply.code(409).send({error:'Player changed.'});
+    const {ticket,baseline,score,critical}=body;
+    try{new CoachSettings(database.connection,id).rate(ticket,{baseline,score,critical});return {saved:true};}
+    catch{return reply.code(409).send({error:'Comparison unavailable for this player.'});}
+  });
+  app.post<{Body:{fen:string;uci:string;played?:string;previous?:{fen:string;uci:string};ask?:boolean;area?:'opening'|'review'}}>('/api/v1/coach/move',{schema:{body:{
+    type:'object',additionalProperties:false,required:['fen','uci'],properties:{
+    played:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'},
+    previous:{type:'object',additionalProperties:false,required:['fen','uci'],properties:{
+      fen:{type:'string',maxLength:120},uci:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'}}},
+    area:{enum:['review','opening']},fen:{type:'string',maxLength:120},uci:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'},ask:{type:'boolean'}
+  }}}},async({body},reply)=>{
+    const {fen,uci,ask,area='review'}=body;
+    try{
+      const {san,facts}=area==='review'&&body.played
+        ?reviewClues(fen,uci,body.played,body.previous):moveClues(fen,uci);
+      const id=player();
+      if(!id)return {san,facts,enabled:false,selected:false};
+      return await advise(new CoachSettings(database.connection,id),area,fen.split(' ').slice(0,4).join(' ')+uci,san,facts,ask===true);
+    }catch{return reply.code(400).send({error:'This move is unavailable in this position.'});}
+  });
+  type LessonRequest={area:'weekly'|'plan';topic:string;control?:string;cohort?:string;platform?:string;color?:string;days?:number;ask?:boolean};
+  const filter={type:'string',maxLength:500};
+  app.post<{Body:LessonRequest}>('/api/v1/coach/lesson',{schema:{body:{
+    type:'object',additionalProperties:false,required:['area','topic'],properties:{
+      area:{enum:['weekly','plan']},topic:filter,control:filter,cohort:filter,platform:filter,color:filter,days:{enum:[1,2,7,30,90]},ask:{type:'boolean'}
+    }
+  }}},async({body},reply)=>{
+    const id=player();
+    if(!id)return reply.code(409).send({error:'Select a player.'});
+    const {area,topic,control,platform,cohort,color,days,ask}=body;
+    const store=new CoachSettings(database.connection,id);
+    if(area==='plan'){
+      const plan=learningFocus.get(days??null,control);
+      const focus=plan.focus;
+      if(!focus||topic!==focus.id||plan.personalPlan?.evidenceStatus==='superseded')return reply.code(409).send({error:'Refresh your focus first.'});
+      const facts=[focus.nextStep,focus.lesson?.warning,focus.lesson?.habit].filter((s):s is string=>!!s);
+      return advise(store,area,JSON.stringify([topic,focus.itemIds]),focus.title,facts,ask===true);
+    }
+    const trends=gameQuality.trends(id,cohort,control,platform,Date.now(),20,color);
+    const lesson=trends.weekly?.lessons.find(l=>l.id===topic);
+    if(!lesson)return reply.code(409).send({error:'Refresh your weekly lesson first.'});
+    const facts=[lesson.habit];
+    if(lesson.games)facts.push(`Review this pattern in ${lesson.games} of ${trends.recent.games} comparable games this week.`);
+    if(lesson.later?.games)facts.push(`Check why this pattern appeared in ${lesson.later.matches} of ${lesson.later.games} later games.`);
+    if(lesson.examples.some(e=>e.itemId&&!e.lastAt))facts.push('Try an unpractised decision from this lesson before viewing the answer.');
+    return advise(store,area,JSON.stringify([topic,trends.sources.recent.map(g=>g.gameId)]),lesson.title,facts,ask===true);
   });
 
   app.get("/api/v1/health", async () => {

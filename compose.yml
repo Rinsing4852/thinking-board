@@ -8,6 +8,7 @@ services:
     volumes:
       - ./data:/app/data
     environment:
+      COACH_TRIAL_MODELS: ${COACH_TRIAL_MODELS:-}
       COACH_HOST: ${COACH_HOST:-}
       COACH_MODEL: ${COACH_MODEL:-}
       STOCKFISH_DEPTH: ${STOCKFISH_DEPTH:-14}

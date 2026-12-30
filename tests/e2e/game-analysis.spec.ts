@@ -396,6 +396,8 @@ test('weekly lesson practises distinct game positions and keeps reveals separate
  await page.getByRole('button',{name:'Weekly coaching',exact:true}).click();
  const lesson=page.getByRole('region',{name:'Weekly lesson',exact:true});
  await expect(lesson).toContainText('Seen in 3 of 3 games');
+ await lesson.getByText('What should I work on first?').click();
+ await expect(lesson.getByText('Review this pattern in 3 of 3 comparable games this week.')).toBeVisible();
  await expect(lesson).toContainText('Spot mating threats');
  await lesson.getByRole('button',{name:'Practise this lesson · 2'}).click();
  const practice=page.getByRole('region',{name:'Weekly practice',exact:true});

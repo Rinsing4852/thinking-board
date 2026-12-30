@@ -1,3 +1,4 @@
+import {CoachSettings} from './CoachSettings';
 import {AnalysisSettings} from './AnalysisSchedule';
 import {useEffect,useRef,useState} from 'react';
 import type {ChessComConnectionResponse,LichessConnectionResponse} from '../../../../packages/contracts/src/api';
@@ -60,6 +61,7 @@ export function ProfilePage({onProfileChanged,onAccountsChanged,onImport}:{onPro
    })}</div>
    <button className="secondary" onClick={onImport}>Import games from linked accounts</button>
    {profiles.activeProfileId&&<AnalysisSettings accounts={{lichess:connections?.lichess.username??null,chesscom:connections?.chesscom.username??null}} key={profiles.activeProfileId} profileId={profiles.activeProfileId} library={profiles.profiles.findIndex(p=>p.id===profiles.activeProfileId)+1}/>}
+   {profiles.activeProfileId&&<CoachSettings profileId={profiles.activeProfileId} key={profiles.activeProfileId}/>}
    <section className="panel mate-default">
      <h2>Mate training</h2>
      <label>Default maximum mate length
