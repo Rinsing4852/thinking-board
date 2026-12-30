@@ -59,7 +59,10 @@ import { parseGameDays } from "./training/practice-scope.js";
 import { AttemptLifecycle } from "./training/attempt-lifecycle.js";
 import { activeProfileId, ensureActiveProfile, setActiveProfile } from "./training/profile.js";
 
+import {analysisTiming} from './jobs/analysis-timing.js';
 interface JobRow {
+  started_at:string|null;
+  completed_at:string|null;
   id: string;
   kind: string;
   status: "queued" | "running" | "completed" | "failed";
@@ -758,37 +761,35 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     return { ...row, errors: JSON.parse(String(row.errors_json)), errors_json: undefined };
   });
 
+  const timedJob=(row:JobRow)=>({
+    ...jobResponse(row),
+    timing:analysisTiming(database.connection,row,config.stockfishGameWorkers??1,analysis.currentSearches())
+  });
+  const latestJob=()=>{
+    const profile=activeProfileId(database.connection);
+    if(!profile)return null;
+    return database.connection.prepare(`SELECT * FROM jobs WHERE kind='analyze_games'
+      AND json_extract(payload_json,'$.profileId')=? AND json_extract(payload_json,'$.requestedByUser')=1
+      ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,rowid DESC LIMIT 1`).get(profile) as JobRow|undefined;
+  };
+  app.get("/api/v1/jobs/latest", async () => {
+    const row=latestJob();
+    return row?timedJob(row):null;
+  });
   app.get("/api/v1/jobs/active", async () => {
-    const profileId = activeProfileId(database.connection);
-    if (!profileId) return null;
-    const rows = database.connection.prepare(`
-      SELECT id, kind, status, progress_current, progress_total, payload_json,
-             result_json, error_message
-      FROM jobs
-      WHERE kind = 'analyze_games' AND json_extract(payload_json,'$.requestedByUser')=1
-      ORDER BY CASE status WHEN 'running' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, created_at DESC
-    `).all() as JobRow[];
-    const belongsToProfile = database.connection.prepare(
-      "SELECT 1 FROM games WHERE id = ? AND profile_id = ?",
-    );
-    const latest = rows.find((row) => {
-      const payload = JSON.parse(row.payload_json) as { gameIds?: unknown };
-      return Array.isArray(payload.gameIds) && payload.gameIds.some(
-        (gameId) => typeof gameId === "string" && belongsToProfile.get(gameId, profileId),
-      );
-    });
-    return latest && latest.status !== "completed" ? jobResponse(latest) : null;
+    const row=latestJob();
+    return row&&row.status!=="completed"?timedJob(row):null;
   });
 
   app.get("/api/v1/jobs/:jobId", async (request, reply) => {
     const { jobId } = request.params as { jobId: string };
     const row = database.connection.prepare(`
-      SELECT id, kind, status, progress_current, progress_total, payload_json,
+      SELECT id, kind, status, started_at, completed_at, progress_current, progress_total, payload_json,
              result_json, error_message
       FROM jobs WHERE id = ?
     `).get(jobId) as JobRow | undefined;
     if (!row || JSON.parse(row.payload_json).profileId!==activeProfileId(database.connection)) return reply.code(404).send({ error: "Job not found" });
-    return jobResponse(row);
+    return timedJob(row);
   });
 
   app.post("/api/v1/jobs/:jobId/stop",async(request,reply)=>{
@@ -867,14 +868,21 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     }
   });
 
-  app.get("/api/v1/games", async () => {
+  // Reuse a list only while both this connection and other SQLite writers
+  // have made no changes. Keep one profile at most, entirely in memory.
+  let libraryCache:{revision:string;body:string}|undefined;
+  const libraryRevision=database.connection.prepare('SELECT total_changes() changes');
+  app.get("/api/v1/games", async (_,reply) => {
+    const owner=activeProfileId(database.connection)??'';
+    const revision=JSON.stringify([owner,libraryRevision.get(),database.connection.pragma('data_version',{simple:true})]);
+    reply.type('application/json');
+    if(libraryCache?.revision===revision)return libraryCache.body;
     const summaries=gameReplay.summaries();
     const pending=gameReplay.pendingReviews();
     const analyses=gameReplay.libraryAnalysis();
-    const owner=activeProfileId(database.connection)??'';
     const reports=gameQuality.reportedGames(owner);
     const exercises=gameExercises(database.connection,owner);
-    return {games: database.connection.prepare(`
+    const result={games: database.connection.prepare(`
       SELECT id, white_name AS white, black_name AS black, player_color AS playerColor,
              result, played_at AS playedAt, analyzed_at AS analyzedAt,identity_key,headers_json,
              EXISTS(SELECT 1 FROM game_review_replays r WHERE r.game_id=games.id) AS hasSavedReview,
@@ -882,6 +890,8 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
                JOIN game_review_snapshots s ON s.id=r.snapshot_id WHERE r.game_id=games.id) AS reviewDecisions
       FROM games WHERE profile_id = ? ORDER BY julianday(played_at) DESC, created_at DESC, id
     `).all(activeProfileId(database.connection)).map(row=>{const {identity_key,headers_json,...game}=row as Record<string,unknown>&{id:string;identity_key:string|null;headers_json:string};return {...game,hasReport:reports.has(game.id),exercises:exercises.get(game.id),source:gameSource(identity_key,headers_json),analysis:analyses.get(game.id)??null,pendingReview:pending.has(game.id),reviewProgress:pending.get(game.id)??summaries.get(game.id)??{status:"not_started",reviewedCount:0,totalCount:0}};})};
+    libraryCache={revision,body:JSON.stringify(result)};
+    return libraryCache.body;
   });
 
   app.get("/api/v1/games/:gameId/review", async (request, reply) => {

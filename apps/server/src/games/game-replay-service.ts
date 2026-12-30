@@ -49,7 +49,9 @@ export class GameReplayService {
       FROM game_review_replays replay JOIN game_review_snapshots snapshot ON snapshot.id=replay.snapshot_id
       WHERE replay.game_id=? AND replay.profile_id=?`).get(gameId,game.profile_id) as Saved|undefined;
   }
-  private buildSnapshot(gameId:string) {
+  // The library needs only the checklist. Avoid constructing teaching lines,
+  // tactical explanations and alternative answers just to count decisions.
+  private buildSnapshot(gameId:string,checklist?:string[]) {
     const game=this.game(gameId),source=this.revision(gameId);
     const rows=this.db.prepare(`SELECT m.id,m.ply,m.move_number AS moveNumber,m.mover_color AS moverColor,m.uci,m.san,
       before.fen AS fenBefore,after.fen AS fenAfter,m.from_position_id AS positionId
@@ -84,11 +86,17 @@ export class GameReplayService {
         explanation:`A repertoire difference is not automatically a chess mistake. ${annotation??"These are your saved responses at this position."}`,
         sourceMoveId:move.id,repertoireId:opening.repertoire.id,positionId,canSchedule:true});
     }
+    if(checklist)for(const point of points)checklist.push(point.id);
     if(source.run) {
       const mistakes=this.db.prepare(`SELECT m.id,ma.classification,ma.comparison_loss,ma.meaningful FROM moves m JOIN move_assessments ma ON ma.move_id=m.id
         WHERE m.game_id=? AND ma.run_id=? AND (ma.meaningful=1 OR ma.classification='inaccuracy' OR ma.eval_before_mate_white * CASE WHEN m.mover_color='white' THEN 1 ELSE -1 END>0) AND m.mover_color=? ORDER BY m.ply`).all(gameId,source.run,game.player_color) as Array<{id:string;classification:string;comparison_loss:number;meaningful:number}>;
       for(const mistake of mistakes) {
         const move=rows.find(move=>move.id===mistake.id);if(!move)continue;
+        const definite=mistake.meaningful||mistake.classification==='inaccuracy';
+        if(checklist&&definite){
+          checklist.push('engine:'+move.id);
+          continue;
+        }
         const lines=this.db.prepare(`SELECT el.move_uci AS uci,el.move_san AS san,el.centipawns_white AS cp,el.mate_in_white AS mate,el.pv_uci_json AS pv
           FROM position_analyses pa JOIN engine_lines el ON el.position_analysis_id=pa.id
           WHERE pa.run_id=? AND pa.position_id=? ORDER BY el.rank`).all(source.run,move.positionId) as Array<Answer&{cp:number|null;mate:number|null;pv:string}>;
@@ -96,6 +104,15 @@ export class GameReplayService {
         const utility=(line:typeof lines[number])=>(line.cp??((line.mate??0)>0?100_000-Math.min(100,line.mate!)*100:-100_000+Math.min(100,Math.abs(line.mate!))*100))*(game.player_color==="white"?1:-1);
         const best=Math.max(...legal.map(utility));
         const leading=legal.find(line=>utility(line)===best);
+        if(checklist){
+          // A mate-only checkpoint is excluded when the played move also solves it.
+          if(leading?.mate && leading.mate*(game.player_color==='white'?1:-1)>0 &&
+             leading.uci!==move.uci && !new Chess(move.fenAfter).isCheckmate() &&
+             verifiedMatingAnswers(move.fenBefore,legal.filter(line=>line.uci===move.uci),game.player_color)[move.uci]===undefined){
+            checklist.push('engine:'+move.id);
+          }
+          continue;
+        }
         let answers=legal.filter(line=>leading&&best-utility(line)<=this.tolerance&&worthwhileTacticalLine(
           {centipawnsWhite:leading.cp,mateInWhite:leading.mate},{centipawnsWhite:line.cp,mateInWhite:line.mate},game.player_color,
         )).map(({uci,san})=>({uci,san}));
@@ -239,6 +256,7 @@ export class GameReplayService {
   }
   // An older saved replay may deliberately remain open. Preview only verified
   // attempts for the newest run without replacing the learner's saved board.
+  private readonly checklists=new Map<string,string[]>();
   pendingReviews(){
     const profile=activeProfileId(this.db);
     const rows=this.db.prepare(`SELECT ti.game_id,c.attempt_id FROM training_game_review_context c
@@ -259,7 +277,14 @@ export class GameReplayService {
     }
     const pending=new Map<string,NonNullable<GameReplayResponse['reviewProgress']>>();
     for(const [gameId,events] of grouped){
-      const ids=this.buildSnapshot(gameId).content.points.map(point=>point.id);
+      const key=JSON.stringify([profile,gameId,this.revision(gameId).revision]);
+      let ids=this.checklists.get(key);
+      if(!ids){
+        ids=[];
+        this.buildSnapshot(gameId,ids);
+        if(this.checklists.size>=512)this.checklists.delete(this.checklists.keys().next().value!);
+        this.checklists.set(key,ids);
+      }
       const {reviewedIds:_,...summary}=gameReviewProgress(ids,events);
       if(summary.reviewedCount)pending.set(gameId,summary);
     }
@@ -267,7 +292,7 @@ export class GameReplayService {
   }
   /** Read current analysis without creating or replacing the learner's saved feedback. */
   libraryAnalysis():Map<string,GameLibraryAnalysis> {
-    const rows=this.db.prepare(`SELECT ar.game_id,ar.completed_at,COUNT(m.id) AS total,COUNT(ma.move_id) AS assessed,
+    const rows=this.db.prepare(`SELECT ar.game_id,ar.started_at,ar.completed_at,COUNT(m.id) AS total,COUNT(ma.move_id) AS assessed,
       SUM(CASE WHEN ma.classification='inaccuracy' THEN 1 ELSE 0 END) AS inaccuracies,
       SUM(CASE WHEN ma.classification='mistake' THEN 1 ELSE 0 END) AS mistakes,
       SUM(CASE WHEN ma.classification='blunder' THEN 1 ELSE 0 END) AS blunders,
@@ -279,8 +304,9 @@ export class GameReplayService {
       LEFT JOIN game_review_snapshots s ON s.id=r.snapshot_id
       WHERE g.profile_id=? AND ar.id=(SELECT latest.id FROM analysis_runs latest WHERE latest.game_id=g.id AND latest.status='completed'
         ORDER BY latest.completed_at DESC,latest.rowid DESC LIMIT 1)
-      GROUP BY ar.id`).all(activeProfileId(this.db)) as Array<{game_id:string;completed_at:string;total:number;assessed:number;inaccuracies:number;mistakes:number;blunders:number;pending:number}>;
-    return new Map(rows.map(row=>[row.game_id,{completedAt:row.completed_at,complete:row.total>0&&row.assessed===row.total,
+      GROUP BY ar.id`).all(activeProfileId(this.db)) as Array<{game_id:string;started_at:string;completed_at:string;total:number;assessed:number;inaccuracies:number;mistakes:number;blunders:number;pending:number}>;
+    return new Map(rows.map(row=>[row.game_id,{completedAt:row.completed_at,
+      durationMs:Math.max(0,Date.parse(row.completed_at)-Date.parse(row.started_at))||null,complete:row.total>0&&row.assessed===row.total,
       assessedMoves:row.assessed,totalMoves:row.total,counts:{inaccuracy:row.inaccuracies,mistake:row.mistakes,blunder:row.blunders},reviewUpdatesAvailable:Boolean(row.pending)}]));
   }
   private markMateDefences(content:Snapshot,revision:string):Snapshot {

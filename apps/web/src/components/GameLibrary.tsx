@@ -1,4 +1,5 @@
 import type {GameReviewProgress,GameSource,GameLibraryAnalysis} from "../../../../packages/contracts/src/api";
+import {duration} from './AnalysisActivity';
 import {CrossGamePractice,sourceLabels} from './CrossGamePractice';
 import { requestGameAnalysis } from "./GameAnalysisRequest";
 import { useEffect, useState } from "react";
@@ -85,7 +86,7 @@ export function GameLibrary({ games, selectedId, onChoose,active=true,refreshTok
          <td className="date-cell">{game.playedAt?<time dateTime={game.playedAt}>{new Date(game.playedAt).toLocaleDateString()}</time>:'Unknown'}</td>
          <td className="source-cell"><span className="game-source">{sourceLabels[game.source??'pgn']}</span></td>
          <td className="review-cell"><span>{game.analysis?.reviewUpdatesAvailable&&!game.pendingReview?'New analysis to review':reviewStatus(game)==='complete'?'Review complete':reviewStatus(game)==='in_progress'?'Partially reviewed':game.analysis?.complete?'Ready to review':'Not reviewed'}</span>
-          {game.analysis&&<><small>{game.analysis.complete?'Analysis complete':'Analysis incomplete'}</small><small className="game-library-error-counts">{game.analysis.counts.blunder} blunders · {game.analysis.counts.mistake} mistakes · {game.analysis.counts.inaccuracy} inaccuracies</small></>}
+          {game.analysis&&<><small>{game.analysis.complete?'Analysis complete':'Analysis incomplete'}{game.analysis.durationMs!=null&&' · '+duration(game.analysis.durationMs)}</small><small className="game-library-error-counts">{game.analysis.counts.blunder} blunders · {game.analysis.counts.mistake} mistakes · {game.analysis.counts.inaccuracy} inaccuracies</small></>}
           {!game.analysis&&<small>Not analysed</small>}
           {game.analysis&&missing(game)&&<small>Full report needed</small>}
           {!!game.exercises?.total&&<small className="game-practice-count">{game.exercises.practised}/{game.exercises.total} exercises practised</small>}

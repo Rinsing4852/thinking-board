@@ -231,3 +231,34 @@ The final longest-first three-worker run on four Black games from the same
 searches (58.0% less elapsed time). All 153 move records and four tactical
 answer entries matched. The largest timer gap was 271 ms. This small timing
 sample overlaps the quality check and is not independent evidence of learning.
+
+### Faster game list and visible analysis timing
+
+**Purpose check (LR04, LR09, LR10, LR11).** Get to saved mistakes quickly and
+distinguish an active verification search from a stalled job or a lost report.
+The installed game list took 12.16 and 12.05 seconds for 172 games. The opening
+inbox took 0.12 seconds. Two games had pending review credit. The list rebuilt
+complete reviews for pending games, including tactical proofs. The contribution
+of each query on Unraid has not been isolated.
+
+**Decision.** Build only the checklist for pending counts, retain the mate-only
+exception for a played solution, and cache identifiers by profile, game and
+analysis/opening revision. Still verify attempts and content fingerprints.
+Cache one list until the active profile, SQLite change counter or external data
+version changes. Defer opening patterns and diagnosis choices until needed.
+Show position and verification counts, elapsed time and actual active workers.
+Derive game durations from saved run timestamps. Batch elapsed time includes
+worker setup. The average and rough estimate use games completed during the
+current attempt. Suppress estimates until a worker wave has finished. Keep
+the latest completion visible in My games until dismissed on this device.
+The changes add no migration, automatic game requests or scoring changes.
+
+**Recheck.** On a local synthetic library of 172 games with 115 reports and
+no realistic tactical replays, the final list took 7 ms cold, under 1 ms on
+repeat and 6 ms after a second connection edited a row. The updated row was
+returned. This is a cache and query check, not an Unraid speed comparison.
+Two local Stockfish 18 workers showed both stages, cleared active state and
+reported 4.188 s average for 3.934 and 4.442 s game runs. Type checks, 540
+tests and production build passed. Recheck cold and repeated loads on the
+installed library after updating, including pending credit and switching profiles.
+These measurements do not establish a learning benefit.

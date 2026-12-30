@@ -486,7 +486,7 @@ test.describe.serial("stable V1 browser journey", () => {
     await page.getByRole("button", { name: "Select games to analyse",exact:true }).click();
     await page.getByRole("button", { name: /^Select all \d+ games$/ }).click();
     await page.getByRole("button", { name: "Analyse selected games",exact:true }).click();
-    await expect(page.getByText("Analysis complete. Your move report and exercises are ready below.")).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".analysis-receipt").getByText("Last analysis")).toBeVisible({ timeout: 30_000 });
     await page.getByRole("button", { name: "Today" }).click();
     await page.locator(".thinking-mode-picker > summary").click();
     await page.getByRole("button", {name:"3 · Blunder check",exact:true}).click();

@@ -110,9 +110,9 @@ export function AnalysisStatus({refresh}:{refresh:()=>void}){
     return ()=>{controller.abort();window.clearTimeout(timer);};
   },[]);
   const schedule=data?.schedule,job=data?.job;
-  const active=job&&(job.status==='queued'||job.status==='running');
+
   return <div>
-    {active&&<p role="status">Analysis {job.status} · {job.done} of {job.total} games</p>}
+
     {job?.status==='failed'&&<p>{job.done} of {job.total} games completed. Open My games to retry unfinished analysis.</p>}
     {data&&schedule&&<ScheduleSummary data={data}/>}
     <a href="#profile">{schedule?'Change analysis schedule':'Schedule daily analysis'}</a>

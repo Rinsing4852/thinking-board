@@ -274,19 +274,24 @@ export function GameReview({ refreshToken, focusToken, onTrain, onOpeningPractic
     void get<{ games: GameSummary[] }>("/api/v1/games", controller.signal).then((data) => {
       if (controller.signal.aborted) return;
       setGames(data.games);
-      const first = data.games[0];
       const requested = new URLSearchParams(window.location.hash.split("?")[1] ?? "").get("game");
       if (requested && data.games.some(game => game.id === requested)) void loadReview(requested, false);
       else if (requested) {setView("library");setReview(null);setError("That game is not in this player’s library. Choose a saved game.");}
       else setReview(null);
     }).catch((loadError: unknown) => { if (!controller.signal.aborted) setError(loadError instanceof Error ? loadError.message : "Could not load games"); })
       .finally(() => { if (!controller.signal.aborted) setLoadingGames(false); });
+    return () => { controller.abort(); reviewRequest.current?.abort(); };
+  }, [refreshToken, retryToken]);
+
+  useEffect(()=>{
+    if(view==='library')return;
+    const controller=new AbortController();
     void get<GameOpeningInboxResponse>("/api/v1/openings/game-inbox", controller.signal)
       .then(value => { if (!controller.signal.aborted) setInbox(value); })
       .catch((loadError: unknown) => { if (!controller.signal.aborted) setError(loadError instanceof Error ? loadError.message : "Could not load opening inbox"); });
-    void get<{ concepts: Concept[] }>("/api/v1/concepts", controller.signal).then((data) => setConcepts(data.concepts)).catch(() => undefined);
-    return () => { controller.abort(); reviewRequest.current?.abort(); };
-  }, [refreshToken, retryToken]);
+    if(view==="game")void get<{ concepts: Concept[] }>("/api/v1/concepts", controller.signal).then((data) => setConcepts(data.concepts)).catch(() => undefined);
+    return ()=>controller.abort();
+  }, [view,refreshToken,retryToken]);
 
   useEffect(() => {
     const sync=()=>{const route=gameRoute(window.location.hash);setView(route.view);if(route.gameId)void loadReview(route.gameId,false);else requestAnimationFrame(()=>window.scrollTo({top:route.view==="library"?libraryScroll.current:0,behavior:"instant"}));};

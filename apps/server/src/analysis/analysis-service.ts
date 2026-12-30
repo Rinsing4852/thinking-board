@@ -61,7 +61,10 @@ function moveFromUci(uci: string): { from: string; to: string; promotion?: strin
   };
 }
 
+import type {ActiveSearch} from '../../../../packages/contracts/src/api.js';
 export class AnalysisService {
+  private searches=new Map<string,ActiveSearch>();
+  currentSearches(){return [...this.searches.values()];}
   private readonly engine: UciEngine;
   private readonly candidates: CandidateGenerator;
   private readonly whatChanged: WhatChangedGenerator;
@@ -128,6 +131,7 @@ export class AnalysisService {
 
   async analyzeIsolated(gameId:string):Promise<number>{
     const service=new AnalysisService(this.db,this.config);
+    service.searches=this.searches;
     try {
       return (await service.analyzeGames([gameId],()=>{})).items;
     } finally {
@@ -142,6 +146,7 @@ export class AnalysisService {
   private async analyzeGame(gameId: string): Promise<number> {
     this.trial?.begin(this.db,gameId);
     const runId = id();
+    const startedAt=Date.now();
     this.db.prepare(`
       INSERT INTO analysis_runs(
         id, game_id, engine_name, engine_version, depth, multipv, threads,
@@ -168,6 +173,8 @@ export class AnalysisService {
       const result=this.db.prepare("SELECT result FROM games WHERE id=?").pluck().get(gameId);
       const histories=new Map(positions.map(position=>[position.id,{initialFen,moves:moves.slice(0,position.ply_index).map(move=>move.uci),
         drawClaimed:result==="1/2-1/2"&&position.ply_index===moves.length}]));
+      const progress:ActiveSearch={gameId,stage:'positions',done:0,total:positions.length,startedAt};
+      this.searches.set(gameId,progress);
       const scores = new Map<string, StoredScore>();
       for (const position of this.trial?.backwards?[...positions].reverse():positions) {
         const history=histories.get(position.id)!;
@@ -204,6 +211,7 @@ export class AnalysisService {
             );
           }
         })();
+        progress.done++;
         scores.set(position.id, {
           positionAnalysisId,
           centipawnsWhite: best.centipawnsWhite,
@@ -211,7 +219,8 @@ export class AnalysisService {
         });
       }
 
-      await this.storeAssessments(runId, moves, scores,histories);
+      progress.stage='verification';progress.done=0;progress.total=moves.length;
+      await this.storeAssessments(runId, moves, scores,histories,progress);
       return this.db.transaction(() => {
         this.deactivateStaleGeneratedItems(gameId, runId);
         const blunderChecks = this.generateBlunderChecks(gameId, runId, moves, scores);
@@ -227,10 +236,12 @@ export class AnalysisService {
       this.db.prepare("UPDATE analysis_runs SET status = 'failed', completed_at = ? WHERE id = ?")
         .run(now(), runId);
       throw error;
+    } finally {
+      this.searches.delete(gameId);
     }
   }
 
-  private async storeAssessments(runId: string, moves: MoveRow[], scores: Map<string, StoredScore>,histories:Map<string,EngineHistory>): Promise<void> {
+  private async storeAssessments(runId: string, moves: MoveRow[], scores: Map<string, StoredScore>,histories:Map<string,EngineHistory>,progress:ActiveSearch): Promise<void> {
     const insert = this.db.prepare(`
       INSERT INTO move_assessments(
         id, run_id, move_id, eval_before_cp_white, eval_before_mate_white,
@@ -294,6 +305,7 @@ export class AnalysisService {
         const classification=quality.grade==="best"?"good":quality.grade;
         qualities.push({moveId:move.id, quality,bestUci:leading.move_uci,bestSan:leading.move_san,verification});
         assessments.push({ move, before, played, loss, classification });
+        progress.done++;
     }
     this.db.transaction(() => {
       const saveQuality=this.db.prepare(`INSERT INTO game_move_quality(run_id,move_id,rule_version,chances_before,chances_after,chance_loss,accuracy,grade,best_uci,best_san) VALUES (?,?,?,?,?,?,?,?,?,?)`);

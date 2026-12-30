@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { GameCoachingReport, GameMoveGrade, GameQualityMove, GameQualityReport, GameReplayResponse, LearningFocusPlan } from '../../../../packages/contracts/src/api';
 import { get, post } from '../api';
+import {duration} from './AnalysisActivity';
 import { GameAnalysisRequest } from './GameAnalysisRequest';
 
 const grades = { best: 'Best', good: 'Good', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder' };
@@ -171,7 +172,7 @@ export function GameMoveReport({ gameId, quality, analysisSummary, blocked, onIn
         <small>Engine estimate · + White · − Black</small>
         <p>Opponent: {Object.entries(report[report.playerColor === 'white' ? 'black' : 'white'].counts).map(([grade,count])=>`${grades[grade as GameMoveGrade]}: ${count}`).join(' · ')}</p>
         <p>Inaccuracy, mistake and blunder start at 5, 10 and 20 percentage points lost in the engine estimate. Mate outcomes are assessed separately. Accuracy uses {report.ruleVersion === 'chances-v1' ? 'the average of your move accuracies' : 'an average that gives low-accuracy moves and volatile positions more influence'}.</p>
-        <p>{report.engine} · depth {report.depth} · method {report.ruleVersion} · analysed {new Date(report.analyzedAt).toLocaleString()}</p>
+        <p>{report.engine} · depth {report.depth} · method {report.ruleVersion} · analysed {new Date(report.analyzedAt).toLocaleString()}{report.durationMs!=null&&' · took '+duration(report.durationMs)}</p>
         <GameAnalysisRequest gameId={gameId} hasReport/>
       </details>
     </>}

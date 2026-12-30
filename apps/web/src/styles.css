@@ -1475,3 +1475,10 @@ footer a {color:var(--lime);text-underline-offset:.2em}
 body:has(.decision-comparison) .site-header {background:#101512}
 .decision-comparison .answer-actions {margin:.2rem 0;gap:.35rem}
 .decision-comparison .answer-actions button {min-height:44px;padding:.5rem .25rem;flex:1 1 0}
+.analysis-receipt,.analysis-link {
+  display:flex; align-items:center; justify-content:space-between; gap:.65rem;
+  font-size:.9rem; padding:.5rem 0; color:var(--ink-soft); overflow-wrap:anywhere;
+}
+.analysis-link,.analysis-link:visited {color:var(--lime); min-height:44px;}
+.analysis-receipt strong {color:var(--ink);}
+.analysis-receipt button {min-height:44px; flex-shrink:0;}

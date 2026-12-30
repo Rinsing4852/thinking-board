@@ -2631,6 +2631,12 @@ describe("vertical slice", () => {
     const repeat=await app.inject({method:"POST",url:"/api/v1/games/analysis",payload:{all:true}});
     expect(repeat.json()).toMatchObject({queued:0,alreadyQueued:1});
     await waitForCompleted(app,requested.json().id);
+    const latest=(await app.inject({method:"GET",url:"/api/v1/jobs/latest"})).json();
+    expect(latest).toMatchObject({id:requested.json().id,status:"completed",timing:{active:[],workers:1,remainingMs:null}});
+    expect(latest.timing.elapsedMs).toBeGreaterThan(0);
+    const library=(await app.inject({method:"GET",url:"/api/v1/games"})).json();
+    expect(library.games[0].analysis.durationMs).toBeGreaterThan(0);
+    expect(latest.timing.averageMs).toBe(library.games[0].analysis.durationMs);
     const report=(await app.inject({method:"GET",url:`/api/v1/games/${gameId}/quality`})).json();
     expect(report).toMatchObject({gameId,ruleVersion:"chances-v3",playerColor:"white",white:{moves:2},black:{moves:2}});
     expect(report.moves).toHaveLength(4);expect(report.white.counts.blunder).toBeGreaterThan(0);
@@ -2655,6 +2661,7 @@ describe("vertical slice", () => {
     expect((await app.inject({method:"GET",url:`/api/v1/jobs/${jobId}`})).statusCode).toBe(404);
     expect((await app.inject({method:"POST",url:`/api/v1/jobs/${jobId}/stop`})).statusCode).toBe(404);
     expect((await app.inject({method:"GET",url:"/api/v1/jobs/active"})).json()).toBeNull();
+    expect((await app.inject({method:"GET",url:"/api/v1/jobs/latest"})).json()).toBeNull();
     const alice=profiles.profiles.find((p:{displayName:string})=>p.displayName==="Alice");
     await app.inject({method:"POST",url:`/api/v1/profiles/${alice.id}/activate`});
     expect((await app.inject({method:"POST",url:`/api/v1/jobs/${jobId}/stop`})).statusCode).toBe(200);

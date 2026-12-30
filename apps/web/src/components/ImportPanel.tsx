@@ -8,6 +8,7 @@ import type {
   PgnPreviewResponse,
 } from "../../../../packages/contracts/src/api";
 import { get, post } from "../api";
+import {SearchDetails,LatestAnalysis} from './AnalysisActivity';
 import { ChessComImport } from "./ChessComImport";
 
 interface ImportPanelProps {
@@ -24,9 +25,11 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
   const [playerName, setPlayerName] = useState("");
   const [preview, setPreview] = useState<PgnPreviewResponse | null>(null);
   const [status, setStatus] = useState("");
+  const [stopping,setStopping]=useState<string|null>(null);
   const [pollError,setPollError]=useState(false);
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<JobResponse | null>(null);
+  const [latest,setLatest]=useState<JobResponse|null>(null);
   const pollGeneration = useRef(0);
   const [lichess, setLichess] = useState<LichessConnectionResponse | null>(null);
   const [lichessLimit, setLichessLimit] = useState(50);
@@ -36,6 +39,7 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
   const pollJob = async (jobId: string, generation: number): Promise<void> => {
     let reported=0;
     for (;;) {
+      if(generation!==pollGeneration.current)return;
       let current:JobResponse;
       try { current=await get<JobResponse>(`/api/v1/jobs/${jobId}`); }
       catch(error) {
@@ -46,7 +50,8 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
       setPollError(false);
       setJob(current);
       if (current.status === "completed") {
-        setStatus((current.result as {stopped?:boolean}|null)?.stopped ? `Stopped after ${current.progressCurrent} of ${current.progressTotal} games. Completed reports are saved.` : "Analysis complete. Your move report and exercises are ready below.");
+        if(current.timing){setLatest(current);setStatus("");}
+        else setStatus((current.result as {stopped?:boolean}|null)?.stopped ? `Stopped after ${current.progressCurrent} of ${current.progressTotal} games. Completed reports are saved.` : "Analysis complete. Your move report and exercises are ready below.");
         setBusy(false);
         onAnalyzed();
         return;
@@ -78,6 +83,12 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
     ]).then(async ([activeJob, connection]) => {
       if (generation !== pollGeneration.current) return;
       setLichess(connection);
+      if(!activeJob){
+        setLatest(null);
+        void get<JobResponse|null>('/api/v1/jobs/latest').then(last=>{
+          if(generation===pollGeneration.current)setLatest(last?.status==='completed'?last:null);
+        }).catch(()=>{});
+      }
       if (activeJob) {
         setJob(activeJob);
         setBusy(activeJob.status !== "failed");
@@ -113,7 +124,7 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
       void get<JobResponse|null>("/api/v1/jobs/active").then(active=>{
         if(next!==pollGeneration.current)return;
         if(active){setJob(active);return pollJob(active.id,next);}
-        setPollError(false);setBusy(false);onAnalyzed();
+        setJob(null);setPollError(false);setBusy(false);onAnalyzed();
       }).catch(error=>{if(next===pollGeneration.current){setPollError(true);setBusy(false);setStatus(error.message);}});
     };
     window.addEventListener("analysis-requested",requested);
@@ -182,6 +193,7 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
     setBusy(true);
     setStatus("Restarting local analysis…");
     try {
+      setStopping(null);
       await post(`/api/v1/jobs/${job.id}/retry`);
       await pollJob(job.id, ++pollGeneration.current);
     } catch (error) {
@@ -269,18 +281,22 @@ export function ImportPanel({ draft, onManageAccounts, refreshToken, onAnalyzed,
         {lichessStatus && <p className="status" aria-live="polite">{lichessStatus}</p>}
       </details>
       </details>
+      {!hideForm&&latest&&(!job||job.status==='completed')&&<LatestAnalysis job={latest}/>}
       {pollError&&<button className="secondary" onClick={()=>{if(job)void pollJob(job.id,++pollGeneration.current);else window.dispatchEvent(new Event("analysis-requested"));}}>Check analysis progress</button>}
       {job && job.status !== "completed" && (
         <div className={`analysis-status ${job.status}`} aria-live="polite">
           <div>
             <strong>{job.status === "failed" ? "Analysis needs attention" : "Local analysis in progress"}</strong>
-            <span>{status}</span>
+            {stopping===job.id&&job.status==='running'?<span>Stopping after active games finish.</span>:job.status==='running'&&job.timing&&!pollError?<SearchDetails job={job}/>:<span>{status}</span>}
           </div>
           {job.status === "failed" ? (
             <button onClick={() => void retryAnalysis()}>Retry analysis</button>
           ) : (
             <div><progress value={job.progressCurrent} max={Math.max(1, job.progressTotal)} /><small>{job.progressCurrent} of {job.progressTotal} games completed</small>
-              <button className="secondary" onClick={()=>void post<{message:string}>(`/api/v1/jobs/${job.id}/stop`).then(r=>setStatus(r.message)).catch(e=>setStatus(e.message))}>Stop after active games</button></div>
+              <button className="secondary" disabled={stopping===job.id} onClick={()=>{
+                setStopping(job.id);
+                void post(`/api/v1/jobs/${job.id}/stop`).catch(e=>{setStopping(null);setPollError(true);setStatus(e.message);});
+              }}>{stopping===job.id?'Stopping…':'Stop after active games'}</button></div>
           )}
         </div>
       )}

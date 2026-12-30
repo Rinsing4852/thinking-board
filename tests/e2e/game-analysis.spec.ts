@@ -453,3 +453,34 @@ test('weekly lesson practises distinct game positions and keeps reveals separate
  await expect(ongoing).toContainText('Spot mating threats');
  await expect(page.getByRole('button',{name:'Last 100 games'})).toHaveAttribute('aria-pressed','true');
 });
+
+test('restores live stages and keeps the last timing after leaving My games',async({page})=>{
+ let finished=false,patterns=0;
+ const timing={workers:3,averageMs:null,remainingMs:null,elapsedMs:72000,finishedAt:null,
+    active:[{gameId:'demo',stage:'verification',done:18,total:42,startedAt:Date.now()-72000}]};
+ const running={id:'timed-batch',kind:'analyze_games',status:'running',progressCurrent:0,progressTotal:1,timing};
+ const done={...running,status:'completed',progressCurrent:1,timing:{...timing,active:[],finishedAt:'2026-12-29T22:10:59Z'}};
+ await page.route('**/api/v1/jobs/active',r=>r.fulfill({json:finished?null:running}));
+ await page.route('**/api/v1/jobs/latest',r=>r.fulfill({json:finished?done:running}));
+ await page.route('**/api/v1/jobs/timed-batch',r=>r.fulfill({json:finished?done:running}));
+ await page.route('**/api/v1/openings/game-inbox',r=>{patterns++;return r.continue();});
+ await page.goto('/#games');
+ await expect(page.locator('.analysis-status')).toContainText('Checking moves · 18/42');
+ await expect(page.locator('.analysis-status')).toContainText('1m 12s elapsed · 1/3 workers active');
+ expect(patterns).toBe(0);
+ const nav=page.getByRole('navigation',{name:'Main navigation'});
+ const go=(name:string)=>nav.getByRole('button',{name,exact:true}).click();
+ await go('Progress');
+ await expect(page.locator('.analysis-link')).toContainText('0/1 games');
+ await go('My games');
+ await expect(page.locator('.analysis-status')).toContainText('Checking moves');
+ await go('Progress');finished=true;
+ await go('My games');
+ await expect(page.locator('.analysis-receipt')).toContainText('1m 12s');
+ await page.reload();
+ await expect(page.locator('.analysis-receipt')).toContainText('1m 12s');
+ await page.locator('.analysis-receipt button').click();
+ const loaded=page.waitForResponse(r=>r.url().endsWith('/jobs/latest'));
+ await page.reload();await loaded;
+ await expect(page.locator('.analysis-receipt')).toHaveCount(0);
+});

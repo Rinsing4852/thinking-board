@@ -16,7 +16,7 @@ const completeReport=`ar.status='completed'
       AND (SELECT COUNT(*) FROM game_move_quality q WHERE q.run_id=ar.id AND q.rule_version IN ('chances-v1','chances-v2','chances-v3'))=(SELECT COUNT(*) FROM moves m WHERE m.game_id=ar.game_id)
       AND (SELECT COUNT(DISTINCT rule_version) FROM game_move_quality q WHERE q.run_id=ar.id)=1
       AND EXISTS(SELECT 1 FROM game_move_quality q WHERE q.run_id=ar.id)`;
-type Run={id:string;game_id:string;engine_name:string;engine_version:string;depth:number;multipv:number;threads:number;hash_mb:number;completed_at:string;rule_version:string};
+type Run={id:string;game_id:string;engine_name:string;engine_version:string;depth:number;multipv:number;threads:number;hash_mb:number;started_at:string;completed_at:string;rule_version:string};
 type Game={identity_key:string|null;white_name:string;black_name:string;id:string;player_color:"white"|"black";headers_json:string;played_at:string|null;created_at:string;initial_fen:string;result:string};
 const round=(n:number)=>Math.round(n*10)/10;
 function cohort(run:Run):string{return createHash("sha256").update(JSON.stringify([run.rule_version,run.engine_name,run.engine_version,run.depth,run.multipv,run.threads,run.hash_mb])).digest("hex").slice(0,20);}
@@ -95,7 +95,7 @@ export class GameQualityService {
     const moves=rows.map(({reason,initialGrade,verificationDepth,...move}):GameQualityMove=>({...move,
       verification:reason&&initialGrade&&verificationDepth!==null?{reason,initialGrade,depth:verificationDepth}:null}));
     const control=timeControl(game.headers_json);
-    const report:GameQualityReport={gameId,analyzedAt:run.completed_at,cohort:cohort(run),engine:run.engine_name,depth:run.depth,ruleVersion:run.rule_version,
+    const report:GameQualityReport={gameId,analyzedAt:run.completed_at,durationMs:Math.max(0,Date.parse(run.completed_at)-Date.parse(run.started_at))||null,cohort:cohort(run),engine:run.engine_name,depth:run.depth,ruleVersion:run.rule_version,
       playerColor:game.player_color,timeControl:control,moves,white:sideSummary(moves.filter(m=>m.color==="white"),moves,run.rule_version),black:sideSummary(moves.filter(m=>m.color==="black"),moves,run.rule_version),opening:includeOpening?this.openings.matchGame(gameId,profileId):null};
     if(includeOpening)report.coach=run.id===this.currentRun(gameId)
       ?gameCoaching(this.db,{runId:run.id,profile:profileId,color:game.player_color,cohort:learningCohort(run),control,

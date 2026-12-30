@@ -822,7 +822,23 @@ export interface ImportPgnResponse {
   errors: Array<{ index: number; message: string }>;
 }
 
+export interface ActiveSearch {
+  gameId:string;
+  stage:'positions'|'verification';
+  done:number;
+  total:number;
+  startedAt:number;
+}
+export interface AnalysisTiming {
+  elapsedMs:number|null;
+  averageMs:number|null;
+  remainingMs:number|null;
+  workers:number;
+  active:ActiveSearch[];
+  finishedAt:string|null;
+}
 export interface JobResponse {
+  timing?:AnalysisTiming;
   id: string;
   kind: string;
   status: "queued" | "running" | "completed" | "failed";
@@ -1140,6 +1156,7 @@ export interface GameReplayResponse {
 
 export type GameSource='lichess'|'chesscom'|'pgn';
 export interface GameLibraryAnalysis {
+ durationMs?:number|null;
  completedAt:string;complete:boolean;assessedMoves:number;totalMoves:number;
  counts:{inaccuracy:number;mistake:number;blunder:number};reviewUpdatesAvailable:boolean;
 }
@@ -1212,6 +1229,7 @@ export interface GameCoachingReport {
   };
 }
 export interface GameQualityReport {
+  durationMs?:number|null;
   gameId:string; analyzedAt:string; cohort:string; engine:string; depth:number; ruleVersion:string;
   playerColor:Color; timeControl:string; white:GameQualitySide; black:GameQualitySide;
   moves:GameQualityMove[]; opening:GameOpeningConnection|null;

@@ -1,3 +1,4 @@
+import {BackgroundAnalysis} from './components/AnalysisActivity';
 import {AnalysisStatus} from './components/AnalysisSchedule';
 import {ProfilePage} from "./components/ProfilePage";
 import { DailyPracticePlan } from "./components/DailyPracticePlan";
@@ -194,6 +195,7 @@ export function App() {
       </header>
 
       <main id="main-content" tabIndex={-1} className={`app-view app-view-${view}${openingFocusActive ? " app-view-practice-focus" : ""}`}>
+        {view!=='games'&&<BackgroundAnalysis key={profileEpoch}/>}
         {view === "today" && (
           <>
             <section className="hero hero-compact">
