@@ -2,7 +2,7 @@ import {expect,test} from '@playwright/test';
 test.use({baseURL:'http://127.0.0.1:8192'});
 
 test('[G3_REVIEW_LINK_UI] starts a short daily plan, resumes its opening queue and continues to completed game practice',async({page},info)=>{
- const learner=`Daily plan ${info.project.name} ${info.retry}`;
+ const learner=`Daily plan ${info.project.name} ${info.retry} ${info.repeatEachIndex}`;
  const imported=await(await page.request.post('/api/v1/imports/pgn',{data:{playerName:learner,pgn:`[White "${learner}"]\n[Black "Daily opponent"]\n[Date "2026.10.28"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1`}})).json();
  await page.request.post(`/api/v1/profiles/${imported.profileId}/activate`);
  const opening=await(await page.request.post('/api/v1/openings/imports/pgn',{data:{name:`Daily opening ${info.project.name}`,learnerColor:'white',ownershipConfirmed:true,pgn:'1. e4 *'}})).json();
@@ -71,7 +71,9 @@ test('[G3_REVIEW_LINK_UI] starts a short daily plan, resumes its opening queue a
   expect(games.find((g:{id:string})=>g.id===game.id).reviewProgress.reviewedCount).toBeGreaterThan(0);
   const jump=await page.request.post(`/api/v1/games/${game.id}/replay`,{data:{snapshotId:review.snapshotId,version:review.version,action:'jump',ply:trained[0].ply,checkpointId:trained[0].id}});
   expect(jump.ok()).toBeTruthy();
+  const replayLoaded=page.waitForResponse(response=>response.url().endsWith(`/games/${game.id}/replay`) && response.request().method()==='GET');
   await page.goto(`/#games?game=${game.id}`);
+  expect((await replayLoaded).ok()).toBeTruthy();
   await expect(page.getByRole('region',{name:'Saved game replay',exact:true})).toContainText('Reviewed in practice. This does not count as unaided recall.');
   await page.reload();await expect(page.getByRole('region',{name:'Saved game replay',exact:true})).toContainText('Reviewed in practice.');
 

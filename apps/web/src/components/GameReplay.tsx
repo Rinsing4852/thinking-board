@@ -27,10 +27,19 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
     const controller=new AbortController();request.current=controller;
     try {await action(controller.signal);} catch(problem) {
       if(!controller.signal.aborted){setError(problem instanceof Error?problem.message:"Could not load this saved review.");if(saving)setNeedsReload(true);}
-    } finally {lock.current=false;if(!controller.signal.aborted){setBusy(false);if(pendingRefresh.current){pendingRefresh.current=false;load();}}}
+    } finally {if(request.current!==controller)return;lock.current=false;if(!controller.signal.aborted){setBusy(false);if(pendingRefresh.current){pendingRefresh.current=false;load();}}}
   };
   const load=()=>void run(async signal=>{const response=await get<GameReplayResponse>(endpoint,signal);if(!signal.aborted){setData(response);setNeedsReload(false);window.dispatchEvent(new Event("game-review-updated"));}});
-  useEffect(()=>{load();return()=>request.current?.abort();},[endpoint]);
+  useEffect(()=>{
+    setData(null);
+    load();
+    return ()=>{
+      request.current?.abort();
+      request.current=null;
+      lock.current=false;
+      pendingRefresh.current=false;
+    };
+  },[endpoint]);
   useEffect(()=>{
     if(refreshVersion.current===refreshToken)return;refreshVersion.current=refreshToken;
     if(lock.current)pendingRefresh.current=true;else load();
