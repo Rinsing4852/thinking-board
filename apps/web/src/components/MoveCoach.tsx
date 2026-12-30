@@ -41,10 +41,10 @@ export function CoachChoices({title,endpoint,input}:{title:string;endpoint:'move
     request.current=controller;
     setBusy(true);setNotice('');
     try{
-      const result=await post<Advice>('/api/v1/coach/'+endpoint,{...input,ask},controller.signal);
+      const result=await post<Advice>('/api/v1/coach/'+endpoint,{...input,ask,confirmation:ask?advice?.cloud?.confirmation:undefined},controller.signal);
       if(controller.signal.aborted)return;
       setAdvice(result);
-      if(ask&&!result.selected)setNotice('AI unavailable. Showing standard advice.');
+      if(ask&&!result.selected)setNotice(result.notice??'AI unavailable. Showing standard advice.');
     }catch{if(!controller.signal.aborted)setNotice('Could not load advice. Refresh and try again.');}
     finally{request.current=null;setBusy(false);}
   }
@@ -53,7 +53,16 @@ export function CoachChoices({title,endpoint,input}:{title:string;endpoint:'move
     {advice&&<>
       {advice.selected&&<small>{advice.model} picked the first suggestion</small>}
       <ul>{advice.facts.map((fact,i)=><li key={i}>{fact}</li>)}</ul>
-      {advice.enabled&&!advice.selected&&<button type="button" className="secondary" disabled={busy} onClick={()=>void explain(true)}>Ask local AI to prioritise</button>}
+      {advice.enabled&&!advice.selected&&(advice.cloud?<div>
+        {!advice.cloud.cached&&<>
+          <p>OpenAI · {advice.model?.slice(7)} · {advice.cloud.remaining} requests left this month</p>
+          <small>One paid request sends the choices above and this instruction to OpenAI.</small>
+          <p>{advice.cloud.prompt}</p>
+        </>}
+        <button type="button" className="secondary" disabled={busy||(!advice.cloud.cached&&!advice.cloud.remaining)} onClick={()=>void explain(true)}>
+          {advice.cloud.cached?'Show saved OpenAI choice · free':advice.cloud.remaining?'Ask OpenAI · paid request':'Monthly request limit reached'}
+        </button>
+      </div>:<button type="button" className="secondary" disabled={busy} onClick={()=>void explain(true)}>Ask local AI to prioritise</button>)}
       {advice.ticket&&<Comparison advice={advice}/>}
     </>}
     <small role="status">{busy?'Checking…':notice}</small>

@@ -280,12 +280,12 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     try{new CoachSettings(database.connection,id).rate(ticket,{baseline,score,critical});return {saved:true};}
     catch{return reply.code(409).send({error:'Comparison unavailable for this player.'});}
   });
-  app.post<{Body:{fen:string;uci:string;played?:string;previous?:{fen:string;uci:string};ask?:boolean;area?:'opening'|'review'}}>('/api/v1/coach/move',{schema:{body:{
+  app.post<{Body:{fen:string;uci:string;played?:string;previous?:{fen:string;uci:string};confirmation?:string;ask?:boolean;area?:'opening'|'review'}}>('/api/v1/coach/move',{schema:{body:{
     type:'object',additionalProperties:false,required:['fen','uci'],properties:{
     played:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'},
     previous:{type:'object',additionalProperties:false,required:['fen','uci'],properties:{
       fen:{type:'string',maxLength:120},uci:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'}}},
-    area:{enum:['review','opening']},fen:{type:'string',maxLength:120},uci:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'},ask:{type:'boolean'}
+    area:{enum:['review','opening']},fen:{type:'string',maxLength:120},uci:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'},confirmation:{type:'string',pattern:'^[a-f0-9]{64}$'},ask:{type:'boolean'}
   }}}},async({body},reply)=>{
     const {fen,uci,ask,area='review'}=body;
     try{
@@ -293,14 +293,14 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
         ?reviewClues(fen,uci,body.played,body.previous):moveClues(fen,uci);
       const id=player();
       if(!id)return {san,facts,enabled:false,selected:false};
-      return await advise(new CoachSettings(database.connection,id),area,fen.split(' ').slice(0,4).join(' ')+uci,san,facts,ask===true);
+      return await advise(new CoachSettings(database.connection,id),area,fen.split(' ').slice(0,4).join(' ')+uci,san,facts,ask===true,fetch,body.confirmation);
     }catch{return reply.code(400).send({error:'This move is unavailable in this position.'});}
   });
-  type LessonRequest={area:'weekly'|'plan';topic:string;control?:string;cohort?:string;platform?:string;color?:string;days?:number;ask?:boolean};
+  type LessonRequest={area:'weekly'|'plan';topic:string;control?:string;cohort?:string;platform?:string;color?:string;days?:number;confirmation?:string;ask?:boolean};
   const filter={type:'string',maxLength:500};
   app.post<{Body:LessonRequest}>('/api/v1/coach/lesson',{schema:{body:{
     type:'object',additionalProperties:false,required:['area','topic'],properties:{
-      area:{enum:['weekly','plan']},topic:filter,control:filter,cohort:filter,platform:filter,color:filter,days:{enum:[1,2,7,30,90]},ask:{type:'boolean'}
+      area:{enum:['weekly','plan']},topic:filter,control:filter,cohort:filter,platform:filter,color:filter,days:{enum:[1,2,7,30,90]},confirmation:{type:'string',pattern:'^[a-f0-9]{64}$'},ask:{type:'boolean'}
     }
   }}},async({body},reply)=>{
     const id=player();
@@ -312,7 +312,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
       const focus=plan.focus;
       if(!focus||topic!==focus.id||plan.personalPlan?.evidenceStatus==='superseded')return reply.code(409).send({error:'Refresh your focus first.'});
       const facts=[focus.nextStep,focus.lesson?.warning,focus.lesson?.habit].filter((s):s is string=>!!s);
-      return advise(store,area,JSON.stringify([topic,focus.itemIds]),focus.title,facts,ask===true);
+      return advise(store,area,JSON.stringify([topic,focus.itemIds]),focus.title,facts,ask===true,fetch,body.confirmation);
     }
     const trends=gameQuality.trends(id,cohort,control,platform,Date.now(),20,color);
     const lesson=trends.weekly?.lessons.find(l=>l.id===topic);
@@ -321,7 +321,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     if(lesson.games)facts.push(`Review this pattern in ${lesson.games} of ${trends.recent.games} comparable games this week.`);
     if(lesson.later?.games)facts.push(`Check why this pattern appeared in ${lesson.later.matches} of ${lesson.later.games} later games.`);
     if(lesson.examples.some(e=>e.itemId&&!e.lastAt))facts.push('Try an unpractised decision from this lesson before viewing the answer.');
-    return advise(store,area,JSON.stringify([topic,trends.sources.recent.map(g=>g.gameId)]),lesson.title,facts,ask===true);
+    return advise(store,area,JSON.stringify([topic,trends.sources.recent.map(g=>g.gameId)]),lesson.title,facts,ask===true,fetch,body.confirmation);
   });
 
   app.get("/api/v1/health", async () => {

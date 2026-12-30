@@ -9,6 +9,8 @@ fs.rmSync(dataDir, { recursive: true, force: true });
 fs.mkdirSync(dataDir, { recursive: true });
 
 process.env.NODE_ENV = "test";
+process.env.COACH_PROVIDER = "off";
+delete process.env.OPENAI_API_KEY;
 process.env.HOST = "127.0.0.1";
 process.env.PORT = port;
 process.env.DATA_DIR = dataDir;

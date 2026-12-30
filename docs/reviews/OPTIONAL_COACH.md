@@ -9,3 +9,11 @@ Check offline behaviour, stale edits, player separation, prompt restoration, com
 ## Acceptance review
 
 The local build passed type checking, production compilation, 556 unit and integration tests and 12 focused Chromium and mobile WebKit journeys. Checks cover editing and restoring instructions, weekly and plan choices, the exposed diagonal after 28.g5, preventing mate, rating replacement and rejecting unqualified models. No live model or paid service was used. The pilot ranks fixed suggestions only. Distinct version tags must be configured for local model upgrades. Recommendations use each model's own rated cases with the matching standard advice. Use the same test set across models before drawing conclusions. Learner benefit remains unmeasured.
+
+## Optional OpenAI provider
+
+LR11 and LR13. The learner cannot host a local model. Reuse the existing choice ranking, prompt history and paired ratings with an explicit server-side provider and an individual paid request button. The hypothesis is that better prioritisation helps identify relevant warnings. Compare against the standard ordering using the existing rubric and follow up in comparable games. Keep all ordinary analysis and scheduling independent.
+
+Proceed with an opt-in Responses API adapter. Check disabled and stale requests, strict choice validation, cache reuse, a shared monthly attempt ceiling, timeouts and key isolation with mocked responses. Show what is sent before asking. Keep game records, profile names, board encodings and engine authority local. Edited prompts can contain private text, so preview them. No migration. Remove the key or set the provider to off to disable cloud use.
+
+Acceptance recheck. The production build, type checking, 563 automated tests and 12 focused Chromium and mobile WebKit journeys passed. Simulated API requests verified preview-only behaviour, cache reuse, profile-wide request limits, monthly reset, failure handling and the paid request control. No live OpenAI call, billing, Unraid deployment or learner outcome evaluation occurred.

@@ -1593,7 +1593,25 @@ test("draws our strongest move and the three most frequent opponent replies whil
   await expect(choices).toHaveCount(1);
   await expect(choices.getByLabel("Position evaluation", { exact: true })).toContainText("Position: +0.20");
   await expect(choices.getByLabel("Evaluation for e4", { exact: true })).toHaveText("+0.20");
+  // Exercise payment disclosure with the actual offline clues and a simulated provider.
+  let requests=0;
+  const confirmation="a".repeat(64);
+  await page.route("**/api/v1/coach/move",async route=>{
+    const payload=route.request().postDataJSON();
+    const base=await (await route.fetch({postData:{...payload,ask:false}})).json();
+    if(payload.ask){
+      expect(payload.confirmation).toBe(confirmation);
+      requests++;
+      await route.fulfill({json:{...base,selected:true,model:"openai/gpt-6-luna"}});
+    }else await route.fulfill({json:{...base,enabled:true,model:"openai/gpt-6-luna",
+      cloud:{confirmation,prompt:"Check development first.",cached:false,remaining:9}}});
+  });
   await choices.getByText("What changes after e4?",{exact:true}).click();
+  await expect(choices.getByText("Check development first.",{exact:true})).toBeVisible();
+  expect(requests).toBe(0);
+  await choices.getByRole("button",{name:"Ask OpenAI · paid request"}).click();
+  await expect(choices.getByText(/picked the first suggestion/)).toBeVisible();
+  expect(requests).toBe(1);
   await expect(choices.getByText(/adds central pressure/)).toBeVisible();
   await expect(page.locator(".cg-shapes line[stroke='#15781B']")).toHaveCount(1);
   const initialBoard = page.getByRole("grid", { name: "Repertoire board" });

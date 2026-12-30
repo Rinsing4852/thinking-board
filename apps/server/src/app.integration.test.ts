@@ -128,6 +128,47 @@ async function waitForCompleted(app: Awaited<ReturnType<typeof buildApp>>, jobId
 }
 
 describe("vertical slice", () => {
+  it("previews before paid requests, keeps the key private, persists cache and caps requests",async()=>{
+    const cfg=config(false,false);
+    const app=await buildApp(cfg);apps.push(app);
+    try{
+      vi.stubEnv('COACH_PROVIDER','openai');
+      vi.stubEnv('OPENAI_API_KEY','mock-only-secret');
+      vi.stubEnv('OPENAI_MODEL','gpt-6-luna');
+      vi.stubEnv('OPENAI_MONTHLY_REQUEST_LIMIT','1');
+      const send=vi.fn().mockImplementation(async()=>Response.json({status:'completed',output:[
+        {type:'reasoning'},{type:'message',content:[{type:'output_text',text:'{"index":1}'}]}
+      ]}));
+      globalThis.fetch=send;
+      const imported=await app.inject({method:'POST',url:'/api/v1/imports/pgn',payload:{playerName:'Alice',pgn:FOOLS_MATE}});
+      await app.inject({method:'POST',url:'/api/v1/profiles/'+imported.json().profileId+'/activate'});
+      const body={area:'opening',fen:new Chess().fen(),uci:'e2e4'};
+      const post=async(payload:object)=>(await app.inject({method:'POST',url:'/api/v1/coach/move',payload})).json();
+      const preview=await post(body);
+      expect(preview.cloud).toMatchObject({remaining:1,cached:false});
+      const ask={...body,ask:true,confirmation:preview.cloud.confirmation};
+      await post({...body,ask:true});
+      await post({...ask,area:'review'});
+      expect(send).not.toHaveBeenCalled();
+      const advice=await post(ask);
+      expect(advice.selected).toBe(true);
+      expect(advice.facts[0]).toBe(preview.facts[1]);
+      const [url,request]=send.mock.calls[0]!;
+      expect(url).toBe('https://api.openai.com/v1/responses');
+      expect(request.headers.Authorization).toBe('Bearer mock-only-secret');
+      expect(request.redirect).toBe('error');
+      expect(JSON.parse(request.body)).toMatchObject({model:'gpt-6-luna',store:false,text:{format:{strict:true}}});
+      for(const value of [body.fen,'Alice','mock-only-secret'])expect(request.body).not.toContain(value);
+      expect((await post(body)).cloud.cached).toBe(true);
+      expect(await post(ask)).toEqual(advice);
+      const next=await post({...body,area:'review'});
+      expect((await post({...ask,area:'review',confirmation:next.cloud.confirmation})).notice).toContain('limit');
+      const settings=await app.inject({method:'GET',url:'/api/v1/coach/settings'});
+      expect(settings.body+JSON.stringify(advice)).not.toContain('mock-only-secret');
+      expect(settings.json().openai.used).toBe(1);
+      expect(send).toHaveBeenCalledTimes(1);
+    }finally{vi.unstubAllEnvs();}
+  });
   it("persists practice preferences and idea help without claiming an independent recall", async () => {
     const app = await buildApp(config(false, false)); apps.push(app);
     const preferences = { ratingGroup: 1400, platform: "lichess", useExplorer: false, practicePace: "relaxed", pauseAfterMove: "mistakes" };

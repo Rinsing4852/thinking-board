@@ -608,9 +608,38 @@ for release notes.
 | `ACCEPTABLE_TOLERANCE_CP` | `40` | Reply distance from the best line |
 | `MEANINGFUL_LOSS_CP` | `150` | Legacy compatibility setting; does not change current move grades |
 | `LICHESS_API_TOKEN` | empty | Server-side token for Lichess Explorer and private/unlisted Study imports; use `study:read` for Study access |
+| `COACH_PROVIDER` | empty | Use `openai` to enable paid requests, `off` to disable all AI. Empty preserves existing local Ollama settings. |
+| `OPENAI_API_KEY` | empty | Private server-side project key, required only for OpenAI |
+| `OPENAI_MODEL` | `gpt-6-luna` | OpenAI model with Responses API and strict structured output support |
+| `OPENAI_MONTHLY_REQUEST_LIMIT` | 50 | Maximum attempted OpenAI calls per UTC calendar month for this database. Zero blocks new requests. |
 | `COACH_HOST` | empty | Optional local Ollama host on port 11434, either `ollama`, loopback or a private IPv4 address |
 | `COACH_MODEL` | empty | Default installed local model, for example `gemma3:4b` |
 | `COACH_TRIAL_MODELS` | empty | Comma-separated additional installed local model tags, up to five |
+
+### OpenAI coaching on Unraid
+
+Keep the app private. Anyone with access to this app can use the shared allowance.
+Set up a dedicated [OpenAI project key](https://platform.openai.com/api-keys)
+with API billing and permission to create responses. In the Unraid container
+template add `COACH_PROVIDER` set to `openai` and `OPENAI_API_KEY` as a masked
+variable. Restrict access to Docker configuration and backups. With Compose,
+use the ignored server .env file. Never paste the key into a prompt or commit it.
+Keep the existing data mapping and recreate the container.
+
+Check **Profile → Optional AI coaching** for the configured model and usage.
+No API call is made to check credentials. If a previously saved area is off
+or uses a local model, select the OpenAI model and save it for that area.
+Open a clue or lesson to preview the instruction and choices. Only **Ask
+OpenAI · paid request** sends these to the OpenAI Responses API with
+`store: false`. Choices can contain moves, squares and aggregate lesson counts.
+The app omits game files, full board encodings and player names. Keep private
+information out of instructions. See [API data controls](https://developers.openai.com/api/docs/guides/your-data).
+
+The response can only reorder existing suggestions. Stockfish, daily selection
+and scheduled analysis stay local. Cached answers need no new paid request.
+Failed attempts and timeouts count against the shared limit. No automatic
+retries. This is a request cap, not a dollar limit. Check your project usage
+separately. To turn off AI, set `COACH_PROVIDER=off` and remove the API key.
 
 ### Optional move clues
 
@@ -636,10 +665,10 @@ restart, select the model in one area and save. The app remembers the chosen
 index for each set of clues. Use **Compare with standard advice** to score
 both first suggestions on the same example. Re-rating replaces that score.
 The recommendation is recalculated on loading settings for the saved prompt.
-Only rated local models are eligible. It never downloads or changes models.
+Only rated models available in the current configuration are eligible. It never downloads or changes models.
 Scores describe usefulness for the examples you chose. Different models may
 have different samples. Use the same cases and model-specific version tags
-for a fair comparison. No paid API is integrated.
+for a fair comparison.
 
 ### Optional faster batches
 

@@ -27,7 +27,10 @@ export function CoachSettings({profileId}:{profileId:string}){
   return <details className="panel coach-settings" onToggle={e=>{if(e.currentTarget.open&&!data)void load();}}>
     <summary>Optional AI coaching · models and prompts</summary>
     {saved&&data&&<>
-      <p>{data.models.length?'Local only · runs when you ask.':'AI is off. You can edit prompts without connecting a model.'}</p>
+      {data.openai?<div>
+        <p>{data.openai.issue??`OpenAI · ${data.openai.model.slice(7)} · paid requests only when you ask`}</p>
+        <small>{data.openai.used} of {data.openai.limit} requests used across all players in {data.openai.period} UTC. Failed attempts count. Cached choices are free.</small>
+      </div>:<p>{data.models.length?'Local only · runs when you ask.':'AI is off. You can edit prompts without connecting a model.'}</p>}
       <label>Coaching area
         <select aria-label="Coaching area" value={area} disabled={busy||!!dirty} onChange={e=>select(e.target.value as Area,data)}>
           {areas.map(a=><option key={a} value={a}>{areaNames[a]}</option>)}
@@ -37,8 +40,8 @@ export function CoachSettings({profileId}:{profileId:string}){
         <textarea aria-label="Coach prompt" rows={5} disabled={busy} maxLength={800} value={prompt} onChange={e=>{setPrompt(e.target.value);setNotice('');}}/>
       </label>
       <small>Describe which clue or action to put first. Only existing choices can be selected. Keep personal details out of prompts.</small>
-      {!!(data.models.length||model)&&<label>Local model
-        <select aria-label="Local model" disabled={busy} value={model} onChange={e=>{setModel(e.target.value);setNotice('');}}>
+      {!!(data.models.length||model)&&<label>Coaching model
+        <select aria-label="Coaching model" disabled={busy} value={model} onChange={e=>{setModel(e.target.value);setNotice('');}}>
           <option value="">Off for this area</option>
           {model&&!data.models.includes(model)&&<option disabled value={model}>{model} · unavailable</option>}
           {data.models.map(m=><option key={m}>{m}</option>)}
@@ -57,7 +60,7 @@ export function CoachSettings({profileId}:{profileId:string}){
       <details><summary>Model recommendation</summary>
         <p>{saved.recommendation?'Best rated for this saved prompt · '+saved.recommendation:'Keep the standard advice. No model has qualified for this saved prompt.'}</p>
         {saved.reports.map(r=><p key={r.model}>{r.model} · {r.count} comparisons{r.count>0&&` · ${r.mean.toFixed(1)}/10 · difference ${r.gain.toFixed(1)} · ${r.critical} critical errors`}</p>)}
-        <p>Try gemma3:4b locally if your server can run it. Use a new model tag when testing an upgrade.</p>
+        {!data.openai&&<p>Use a new model tag when testing a local upgrade.</p>}
         <small>Recommendations require 50 rated cases, at least 8/10, a one-point average gain over standard advice and no critical errors. Models never switch automatically.</small>
       </details>
     </>}

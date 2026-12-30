@@ -11,8 +11,9 @@ export const defaults:Record<Area,string>={
 };
 export type Revision={prompt:string;model:string;version:number};
 export type Rating={baseline:number;score:number;critical:boolean};
-export type Advice={san:string;facts:string[];enabled:boolean;selected:boolean;ticket?:string;model?:string;baseline?:string};
+export type OpenAIUsage={period:string;used:number;limit:number;issue:string|null;model:string};
+export type Advice={cloud?:{confirmation:string;prompt:string;cached:boolean;remaining:number};notice?:string;san:string;facts:string[];enabled:boolean;selected:boolean;ticket?:string;model?:string;baseline?:string};
 export type Report={model:string;count:number;mean:number;gain:number;critical:number};
-export type Settings={profileId:string;models:string[];areas:Record<Area,Revision & {
+export type Settings={openai:OpenAIUsage|null;profileId:string;models:string[];areas:Record<Area,Revision & {
   history:Revision[];reports:Report[];recommendation:string|null
 }>};

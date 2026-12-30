@@ -1,3 +1,4 @@
+import {rankWithOpenAI} from './openai-coach.js';
 import {CoachSettings,hash,localHost,models} from './coach-settings.js';
 import {defaults,type Area,type Advice} from '../../../packages/contracts/src/coach.js';
 import {Chess,type Square} from 'chess.js';
@@ -91,14 +92,32 @@ async function pickClue(san:string,facts:string[],ask:boolean,model:string|undef
   }catch{return fallback;}finally{pending=false;}
 }
 
-export async function advise(store:CoachSettings,area:Area,caseId:string,san:string,facts:string[],ask:boolean,send=fetch):Promise<Advice>{
+export async function advise(store:CoachSettings,area:Area,caseId:string,san:string,facts:string[],ask:boolean,send=fetch,confirmation?:string):Promise<Advice>{
   const {model,prompt}=store.current(area);
   const enabled=models().includes(model)&&facts.length>1;
   const fallback={facts,san,enabled,selected:false};
-  if(!enabled||!ask)return fallback;
+  if(!enabled)return fallback;
   const group=store.group(area,prompt,model);
   const ticket=group+':'+hash([caseId,facts]);
   let index=store.trial(ticket)?.index;
+  const usage=store.usage();
+  if(usage){
+    const cloud={confirmation:store.confirmation(ticket),prompt,cached:index!==undefined,remaining:Math.max(0,usage.limit-usage.used)};
+    const preview={...fallback,model,cloud};
+    if(!ask)return preview;
+    if(confirmation!==cloud.confirmation)return {...preview,notice:'Advice changed. Review the new choices before requesting OpenAI.'};
+    if(index===undefined){
+      if(pending)return {...preview,notice:'Another request is running. No new request was sent.'};
+      if(!store.reserve(model))return {...preview,notice:'Monthly OpenAI request limit reached.'};
+      pending=true;
+      try{
+        const choice=await rankWithOpenAI(model,prompt,facts,send);
+        if(typeof choice==='string')return {...preview,notice:choice,cloud:{...cloud,remaining:Math.max(0,cloud.remaining-1)}};
+        index=choice;
+        store.cache(ticket,group,index);
+      }finally{pending=false;}
+    }
+  }else if(!ask)return fallback;
   if(index===undefined){
     const result=await pickClue(san,facts,true,model,process.env.COACH_HOST,send,prompt);
     if(!result.selected)return fallback;

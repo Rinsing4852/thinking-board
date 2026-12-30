@@ -1,3 +1,4 @@
+import {openAIConfig,usage,reserve} from './openai-coach.js';
 import {createHash} from 'node:crypto';
 import {isIPv4} from 'node:net';
 import type {SqliteDatabase} from './db/database.js';
@@ -8,6 +9,9 @@ export function localHost(host:string|undefined){
     (isIPv4(host)&&/^(10|192[.]168|172[.](?:1[6-9]|2[0-9]|3[01]))[.]/.test(host)));
 }
 export function models(){
+  const cloud=openAIConfig();
+  if(cloud)return cloud.issue?[]:[cloud.model];
+  if(process.env.COACH_PROVIDER&&process.env.COACH_PROVIDER!=='ollama')return [];
   if(!localHost(process.env.COACH_HOST)||!process.env.COACH_MODEL)return [];
   return [...new Set([process.env.COACH_MODEL,...(process.env.COACH_TRIAL_MODELS??'').split(',')].map(m=>m.trim())
     .filter(m=>/^[\w][\w.:-]{0,99}$/.test(m)&&!/cloud/i.test(m)))].slice(0,6);
@@ -54,7 +58,7 @@ export class CoachSettings{
       });
       result[area]={...current,history:this.history(area).slice(1),reports,recommendation:recommend(reports)};
     }
-    return {profileId:this.player,models:available,areas:result};
+    return {openai:this.usage(),profileId:this.player,models:available,areas:result};
   }
   save(area:Area,revision:Revision){
     const current=this.current(area);
@@ -65,6 +69,9 @@ export class CoachSettings{
     this.write(area,[updated,current,...this.history(area).slice(1)].slice(0,11));
     return this.settings();
   }
+  confirmation(ticket:string){return hash([this.player,ticket]);}
+  usage(){return usage(this.db);}
+  reserve(model:string){return reserve(this.db,model);}
   trial(ticket:string){return this.read<Trial>('trial:'+ticket);}
   cache(ticket:string,group:string,index:number){this.write('trial:'+ticket,{group,index});}
   rate(ticket:string,rating:Rating){

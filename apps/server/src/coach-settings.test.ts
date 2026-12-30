@@ -8,6 +8,7 @@ let database:Database,store:CoachSettings;
 beforeEach(()=>{
   database=new Database(':memory:','migrations');
   store=new CoachSettings(database.connection,'first');
+  vi.stubEnv('COACH_PROVIDER','ollama');
   vi.stubEnv('COACH_MODEL','gemma3:4b');
   vi.stubEnv('COACH_HOST','ollama');
   vi.stubEnv('COACH_TRIAL_MODELS','second:v1,cloud-model');
