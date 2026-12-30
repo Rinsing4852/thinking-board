@@ -54,10 +54,10 @@ export class DailyPracticeService {
     let openingCount=activeLesson?Math.max(1,activeLesson.totalDecisions-activeLesson.decisionNumber+1):activeOpening ? Number(this.db.prepare(`SELECT COUNT(*) FROM opening_review_queue
       WHERE session_id=? AND presentation_kind='scheduled'`).pluck().get(activeOpening.sessionId)) : recommendation.counts.total;
     const requestedGameDays=activeThinking?activeThinking.gameDays??null:gameDays;
-    const learningPlan=new LearningFocusService(this.db,this.thinking).get(requestedGameDays,undefined,minutes?50:3),learningFocus=learningPlan.focus;
+    const learningPlan=new LearningFocusService(this.db,this.thinking).get(requestedGameDays,undefined,minutes?50:4),learningFocus=learningPlan.focus;
     const resolvedGameDays=activeThinking?requestedGameDays:learningPlan.personalPlan?learningPlan.gameDays:gameDays;
     const dashboard=this.thinking.dashboard(resolvedGameDays);
-    let thinkingCount=activeThinking?.remainingCount ?? (learningPlan.personalPlan ? learningFocus?.dueCount??0 : learningFocus?.dueCount || Math.min(minutes?50:5,dashboard.practice?.available??0));
+    let thinkingCount=activeThinking?.remainingCount ?? (learningPlan.personalPlan ? learningFocus?.dueCount??0 : Math.min(minutes?50:10,dashboard.practice?.decisions??0));
     let estimatedMinutes:number|undefined;
     if(minutes){
       const allocation=allocateTime(minutes,dailyPace(this.db,profile),thinkingCount,openingCount,!!learningFocus?.dueCount);
@@ -66,8 +66,8 @@ export class DailyPracticeService {
       estimatedMinutes=allocation.estimate;
       if(learningFocus?.dueCount&&thinkingCount){
         learningFocus.itemIds=learningFocus.itemIds.slice(0,thinkingCount);
-        learningFocus.dueCount=thinkingCount;
-        learningFocus.nextStep=`Practise ${thinkingCount} due decisions from your games.`;
+        learningFocus.dueCount=learningFocus.itemIds.length;
+        learningFocus.nextStep=`Practise ${learningFocus.dueCount} decisions from your games.`;
       }
     }
     const next=activeThinking||minutes&&thinkingCount?'thinking':openingCount?'opening':thinkingCount?'thinking':dashboard.totals.games?'games':'build';
@@ -116,13 +116,15 @@ export class DailyPracticeService {
         const count=Number(this.db.prepare('SELECT initial_item_count FROM opening_review_sessions WHERE id=?').pluck().get(review.sessionId));
         this.db.prepare('UPDATE daily_practice_plans SET opening_lesson_id=NULL,opening_session_id=?,opening_count=? WHERE id=?').run(review.sessionId,count,plan.id);
       } else if(state.next==='thinking'){
-        const focusService=new LearningFocusService(this.db,this.thinking),focus=focusService.get(plan.game_days);
+        const focusService=new LearningFocusService(this.db,this.thinking),focus=focusService.get(plan.game_days,undefined,4);
         if(focus.personalPlan&&!focus.focus?.dueCount&&!this.thinking.activeSession()){
           if(focus.personalPlan.evidenceStatus==='superseded')throw new Error('Saved focus evidence changed. Refresh its evidence before starting game practice.');
           this.db.prepare('UPDATE daily_practice_plans SET thinking_count=0 WHERE id=?').run(plan.id);
           return this.get(gameDays);
         }
-        const session=focus.focus?.dueCount?focusService.start(profileId,focus.focus.id,plan.game_days,focus.timeControl??undefined,Math.max(1,plan.thinking_count)):this.thinking.createSession(Math.max(1,plan.thinking_count),plan.game_days);
+        const session=!focus.personalPlan
+          ?this.thinking.createSession(Math.max(1,plan.thinking_count),plan.game_days,undefined,undefined,focus.focus?.itemIds.slice(0,4)??[])
+          :focus.focus?.dueCount?focusService.start(profileId,focus.focus.id,plan.game_days,focus.timeControl??undefined,Math.max(1,plan.thinking_count)):this.thinking.createSession(Math.max(1,plan.thinking_count),plan.game_days);
         if(!session.id){this.db.prepare('UPDATE daily_practice_plans SET thinking_count=0 WHERE id=?').run(plan.id);}
         else this.db.prepare('UPDATE daily_practice_plans SET thinking_session_id=?,thinking_count=?,game_days=? WHERE id=?')
           .run(session.id,session.items.length,session.gameDays??null,plan.id);

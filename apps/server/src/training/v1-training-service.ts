@@ -316,23 +316,33 @@ export class V1TrainingService {
       const rightRate = right.successRate ?? 0;
       return (right.realGameOccurrences * (1 - rightRate)) - (left.realGameOccurrences * (1 - leftRate));
     }).slice(0, 6);
+    const stages=this.db.prepare(`
+      SELECT COUNT(CASE WHEN rs.attempts=0 THEN 1 END) AS fresh,
+             COUNT(CASE WHEN rs.attempts>0 AND rs.due_at<=@at THEN 1 END) AS due,
+             COUNT(CASE WHEN rs.attempts>0 AND rs.due_at>@at AND rs.mastery_level<4 THEN 1 END) AS learning,
+             COUNT(CASE WHEN rs.attempts>0 AND rs.due_at>@at AND rs.mastery_level>=4 THEN 1 END) AS mastered
+      FROM training_items ti JOIN review_states rs ON rs.item_id=ti.id
+      WHERE ti.active=1 AND ti.mode!='diagnosis_only' AND ti.profile_id=@profile
+    `).get({at:now(),profile:profile.id}) as {fresh:number;due:number;learning:number;mastered:number};
     const practice = this.db.prepare(`
-      SELECT COALESCE(SUM(CASE WHEN rs.due_at <= ? THEN 1 ELSE 0 END), 0) AS available,
+      SELECT COUNT(DISTINCT CASE WHEN rs.due_at <= ? THEN ti.source_move_id END) AS decisions, COALESCE(SUM(CASE WHEN rs.due_at <= ? THEN 1 ELSE 0 END), 0) AS available,
              MIN(CASE WHEN rs.due_at > ? THEN rs.due_at END) AS nextDueAt
       FROM training_items ti JOIN review_states rs ON rs.item_id = ti.id
       WHERE ti.profile_id = ? AND ti.active = 1 AND ti.mode != 'diagnosis_only' ${scope.sql}
-    `).get(now(), now(), profile.id, ...scope.params) as { available: number; nextDueAt: string | null };
+    `).get(now(), now(), now(), profile.id, ...scope.params) as { decisions:number; available: number; nextDueAt: string | null };
     return {
-      practice: { gameDays, ...practice },
+      practice: { gameDays, ...practice, stages, categories:this.recommendedMix(10,profile.id,gameDays,true) },
       profile: { id: profile.id, displayName: profile.display_name }, totals,
-      recurringProblems, skills: tracked, recommendedSession: this.recommendedMix(15, profile.id, gameDays),
+      recurringProblems, skills: tracked, recommendedSession: this.recommendedMix(10, profile.id, gameDays),
     };
   }
 
-  createSession(requestedSize = 15, gameDays: number | null = null, focusItemIds?:string[]): TrainingSessionResponse {
+  createSession(requestedSize = 15, gameDays: number | null = null, focusItemIds?:string[], category?:unknown, dailyFocus?:string[]): TrainingSessionResponse {
+    const preferred=dailyFocus??[];
+    if(category!==undefined && (typeof category!=="string" || !Object.hasOwn(BASE_SESSION,category)))throw new Error("Choose a practice category.");
     gameDays = parseGameDays(gameDays);
     const scope = newPracticeScope(this.db, focusItemIds ? null : gameDays);
-    const size = Math.max(1, Math.min(50, Math.round(requestedSize)));
+    const size = Math.max(1, Math.min(category ? 10 : 50, Math.round(requestedSize)));
     const selectedProfileId = activeProfileId(this.db);
     const profile = selectedProfileId ? { id: selectedProfileId } : undefined;
     if (!profile) return { id: null, requestedSize: size, items: [], mix: [], message: "Import a game to create a session." };
@@ -344,15 +354,31 @@ export class V1TrainingService {
       const resumed = this.session(existing.id);
       if (resumed.status === "active") return resumed;
     }
-    const mix = focusItemIds ? [{mode:"blunder_check",count:size}] : this.recommendedMix(size, profile.id, gameDays);
+    const mix = typeof category==="string" ? [{mode:category,count:size}] : focusItemIds ? [{mode:"blunder_check",count:size}] : this.recommendedMix(size, profile.id, gameDays);
+    const priority=mix.find(entry=>entry.mode==="blunder_check");
+    if(priority&&preferred.length){
+      // Reserve space for the focus before filling the rest with other skills.
+      for(const other of [...mix].reverse()){
+        if(other===priority||priority.count>=preferred.length)continue;
+        const take=Math.min(other.count,preferred.length-priority.count);
+        other.count-=take;
+        priority.count+=take;
+      }
+    }
     const selected: Array<{ itemId: string; mode: string; ordinal: number }> = [];
+    const usedGames=new Set<string>();
+    const usedDecisions=new Set<string>();
     let similarDeferredCount = 0;
     for (const allocation of mix) {
+      if(!allocation.count)continue;
       const rows = this.db.prepare(`
-        SELECT ti.id,
+        SELECT ti.id, ti.game_id AS game,ti.source_move_id AS decision,rs.attempts,
                COALESCE(SUM(concept_frequency.occurrences), 0) AS repeated_concepts
         FROM training_items ti
         JOIN review_states rs ON rs.item_id = ti.id
+        JOIN games game ON game.id=ti.game_id
+        LEFT JOIN game_move_quality quality ON quality.move_id=ti.source_move_id AND quality.run_id=(
+          SELECT id FROM analysis_runs WHERE game_id=ti.game_id AND status='completed' ORDER BY completed_at DESC,rowid DESC LIMIT 1)
         LEFT JOIN training_item_concepts tic ON tic.item_id = ti.id AND tic.active = 1
           AND tic.concept_id!='process.cause_unknown'
           AND NOT (tic.source='automatic' AND tic.concept_id IN ('process.calculation_failure','process.pattern_failure'))
@@ -367,18 +393,26 @@ export class V1TrainingService {
         ) concept_frequency ON concept_frequency.concept_id = tic.concept_id
         WHERE ti.profile_id = ? AND ti.mode = ? AND ti.active = 1 AND rs.due_at <= ? ${scope.sql} ${focusItemIds?.length?`AND ti.id IN (${focusItemIds.map(()=>'?').join(',')})`:focusItemIds?'AND 0':''}
         GROUP BY ti.id
-        ORDER BY CASE WHEN rs.due_at <= ? THEN 0 ELSE 1 END,
-                 CASE WHEN rs.last_result IS NOT NULL AND rs.last_result != 'excellent' THEN 0 ELSE 1 END,
-                 repeated_concepts DESC, (rs.attempts - rs.successes) DESC,
-                 rs.average_response_ms DESC, ti.created_at DESC, RANDOM()
-      `).all(profile.id, profile.id, allocation.mode, now(), ...scope.params,...(focusItemIds??[]), now()) as Array<{ id: string }>;
+        ORDER BY CASE WHEN rs.last_result IS NOT NULL AND rs.last_result != 'excellent' THEN 0 ELSE 1 END,
+                 repeated_concepts DESC, COALESCE(quality.chance_loss,0) DESC,
+                 (rs.attempts - rs.successes) DESC, game.played_at DESC, ti.created_at DESC, ti.id
+      `).all(profile.id, profile.id, allocation.mode, now(), ...scope.params,...(focusItemIds??[])) as Array<{ id:string;game:string;decision:string;attempts:number }>;
       const groups = tacticalSessionGroups(this.db, rows.map(row=>row.id));
       const represented = new Set<string>();
       const chosen = new Set<string>();
-      for (const row of rows) {
-        const group = groups.get(row.id)!;
-        if (represented.has(group) || chosen.size >= allocation.count) continue;
-        represented.add(group); chosen.add(row.id);
+      // Reserve delayed recall and a first attempt when both are available.
+      // A preferred focus takes precedence, then spread examples across games.
+      while(chosen.size<allocation.count){
+        const candidates=rows.filter(r=>!usedDecisions.has(r.decision)&&!represented.has(groups.get(r.id)!));
+        if(!candidates.length)break;
+        const focus=candidates.filter(r=>preferred.includes(r.id));
+        const wantRecall=chosen.size<Math.ceil(allocation.count/3);
+        const stage=candidates.filter(r=>(r.attempts>0)===wantRecall);
+        const pool=focus.length?focus:stage.length?stage:candidates;
+        const row=pool.find(r=>!usedGames.has(r.game))??pool[0]!;
+        usedGames.add(row.game);
+        if(dailyFocus)usedDecisions.add(row.decision);
+        represented.add(groups.get(row.id)!); chosen.add(row.id);
         selected.push({itemId:row.id,mode:allocation.mode,ordinal:selected.length+1});
       }
       similarDeferredCount += rows.filter(row=>!chosen.has(row.id) && represented.has(groups.get(row.id)!)).length;
@@ -655,13 +689,14 @@ export class V1TrainingService {
     return message + (deferred ? ` ${deferred} similar tactical ${deferred===1 ? "position remains" : "positions remain"} due for later; each opportunity appears once in this session.` : "");
   }
 
-  private recommendedMix(size: number, profileId: string, gameDays: number | null = null): DashboardResponse["recommendedSession"] {
+  private recommendedMix(size: number, profileId: string, gameDays: number | null = null, categories=false): DashboardResponse["recommendedSession"] {
     const scope = newPracticeScope(this.db, gameDays);
     const available = this.db.prepare(`
       SELECT ti.mode, COUNT(*) AS count FROM training_items ti JOIN review_states rs ON rs.item_id = ti.id
       WHERE ti.active = 1 AND ti.profile_id = ? AND rs.due_at <= ? ${scope.sql} GROUP BY ti.mode
     `).all(profileId, now(), ...scope.params) as Array<{ mode: string; count: number }>;
     const counts = new Map(available.map((row) => [row.mode, row.count]));
+    if(categories)return Object.entries(MODE_LABELS).map(([mode,label])=>({mode,label,count:counts.get(mode)??0}));
     const baseTotal = Object.values(BASE_SESSION).reduce((sum, value) => sum + value, 0);
     const mix = Object.entries(BASE_SESSION)
       .filter(([mode]) => (counts.get(mode) ?? 0) > 0)

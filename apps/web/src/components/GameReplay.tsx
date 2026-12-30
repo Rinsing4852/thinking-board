@@ -1,3 +1,4 @@
+import {MoveCoach} from "./MoveCoach";
 import {conciseExplanation,tacticalExample,tacticalLesson,opponentContinuationLabel,betterContinuationLabel} from '../../../../packages/contracts/src/tactical-lessons';
 import { useEffect,useRef,useState } from "react";
 import type { GameReplayAction,GameReplayResponse } from "../../../../packages/contracts/src/api";
@@ -174,6 +175,7 @@ export function GameReplay({gameId,onRefreshed,requestedPosition,refreshToken=0,
                   <p><strong>{example?'In this position:':'Warning sign:'}</strong> {example??lesson.warning}</p>
                   <p><strong>Checking habit:</strong> {lesson.habit}</p>
                 </section>}<p>Accepted in this saved review: {data.feedback.answers.map(answer=>answer.san).join(", ")}</p><p>{conciseExplanation(data.feedback.explanation)}</p>
+                {point&&data.moves[point.ply]&&data.feedback.answers[0]&&<MoveCoach key={point.id+data.feedback.answers[0].uci} fen={data.moves[point.ply]!.fenBefore} uci={data.feedback.answers[0].uci} san={data.feedback.answers[0].san}/>}
                 {teaching.some(line=>line.steps.length>0)&&<details className="game-teaching-lines"><summary>Understand this decision on the board</summary>
                   <p>Compare the game with possible Stockfish lines. Later decisions can change the outcome.</p>
                   <div className="answer-actions">{teaching.map((line,index)=>line.steps.length>0&&<button className="secondary" key={index} disabled={blocked} onClick={()=>showWalkthrough({line:index,step:0})}>{lineName(line.label)}</button>)}</div>

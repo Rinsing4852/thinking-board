@@ -359,6 +359,25 @@ it('does not call an alternative checkmate a missed mating opportunity',()=>{
  expect(state.analysisSummary).toMatchObject({complete:true,analysedMoves:1,totalMoves:1,counts:{inaccuracy:0,mistake:0,blunder:0}});
 });
 
+it('offers a second distinct set without awarding credit for skipped positions',()=>{
+ const f=setup();
+ const profile=f.db.prepare('SELECT profile_id FROM games WHERE id=?').pluck().get(f.gameId) as string;
+ for(let i=0;i<12;i++){
+   const saved=new ImportService(f.db).importIntoProfile(`[White "Learner"]\n[Black "Other ${i}"]\n\n1. d4 d5 2. c4 e6 *`,'Learner',profile);
+   const gameId=f.db.prepare('SELECT id FROM games WHERE import_batch_id=?').pluck().get(saved.batchId) as string;
+   analysis({...f,gameId},1,[['e2e4','e4',20,null]],'round-'+i);
+ }
+ f.db.prepare("UPDATE move_assessments SET classification='blunder'").run();
+ const first=f.replay.selectAcrossGames('blunder');
+ expect(first.positions).toHaveLength(10);
+ const excluded=first.positions.map(p=>p.gameId+'/'+p.checkpointId);
+ const second=f.replay.selectAcrossGames('blunder','all',true,2,excluded);
+ expect(second.positions).toHaveLength(2);
+ expect(second.positions.every(p=>!excluded.includes(p.gameId+'/'+p.checkpointId))).toBe(true);
+ expect(f.replay.selectAcrossGames('blunder').totalMatches).toBe(12);
+ expect(f.db.prepare('SELECT COUNT(*) FROM training_attempts').pluck().get()).toBe(0);
+});
+
 it('selects errors across sources and saves review credit only to the exact source decision',()=>{
  const f=setup();analysis(f,1,[['e2e4','e4',20,null]]);f.db.prepare("UPDATE move_assessments SET classification='blunder'").run();
  const profile=f.db.prepare('SELECT profile_id FROM games WHERE id=?').pluck().get(f.gameId) as string;

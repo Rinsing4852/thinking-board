@@ -1,3 +1,4 @@
+import {MoveCoach} from "./MoveCoach";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 
@@ -154,6 +155,7 @@ export function OpeningMoveSuggestions({
         )}
       </div>
       {candidates.length > 3 && <button type="button" className="text-button" aria-expanded={showAllMoves} onClick={() => setShowAllMoves(value => !value)}>{showAllMoves ? "Show top three moves" : `Show all ${candidates.length} moves`}</button>}
+      {candidates[0]&&<MoveCoach key={fen+candidates[0].moveUci} fen={fen} uci={candidates[0].moveUci} san={candidates[0].moveSan}/>}
       {!useExplorer && <p className="opening-suggestion-note">Reply frequencies off · enable in Opening settings.</p>}
       <button type="button" className="text-button" aria-expanded={detailsOpen} onClick={() => setDetailsOpen(open => !open)}>
         {detailsOpen ? "Hide game results" : "Show game results"}

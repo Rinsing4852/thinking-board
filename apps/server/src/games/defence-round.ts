@@ -6,7 +6,7 @@ import type {GameReplayService} from './game-replay-service.js';
 import {activeProfileId} from '../training/profile.js';
 import {id} from '../lib/ids.js';
 
-type Request={snapshotId:string;checkpointId:string;action:'open'|'move'|'restart';revision?:string;move?:string};
+type Request={historical?:boolean;snapshotId:string;checkpointId:string;action:'open'|'move'|'restart';revision?:string;move?:string};
 type Assessment={verdict:DefenceRound['verdict'];message:string};
 
 // Both root scores use the learner's perspective. The independent search
@@ -34,6 +34,18 @@ export function assessDefence(best:OpeningAnalysisLine,played:OpeningAnalysisLin
 
 function play(board:Chess,uci:string){
   return board.move({from:uci.slice(0,2),to:uci.slice(2,4),promotion:uci.slice(4)||'q'});
+}
+
+/** Match piece placement, turn, castling and en passant, ignoring the clocks.
+ * Count distinct games so repetitions in one game cannot dominate. */
+export function historicalReply(db:SqliteDatabase,profile:string,board:Chess){
+  const prefix=board.fen().split(' ').slice(0,4).join(' ')+' *';
+  const rows=db.prepare(`SELECT m.uci,COUNT(DISTINCT g.id) AS games
+    FROM games g JOIN moves m ON m.game_id=g.id JOIN positions p ON p.id=m.from_position_id
+    WHERE g.profile_id=? AND m.mover_color<>g.player_color AND p.fen GLOB ?
+    GROUP BY m.uci ORDER BY games DESC,m.uci`).all(profile,prefix) as Array<{uci:string;games:number}>;
+  const legal=new Set(board.moves({verbose:true}).map(move=>move.lan));
+  return rows.find(row=>legal.has(row.uci));
 }
 
 export class DefencePractice {
@@ -68,6 +80,8 @@ export class DefencePractice {
     for(const m of game.moves.slice(0,point.ply))play(board,m.uci);
     for(const move of round.moves)play(board,move);
     if(board.fen()!==round.fen||board.isGameOver())throw new Error('The saved position is unavailable.');
+    if(round.decisions===0)round.historical=input.historical===true;
+    delete round.replySource;
     const learner=play(board,input.move);
     round.moves.push(input.move);round.notation.push(learner.san);round.decisions++;
     let result:Assessment;
@@ -78,10 +92,16 @@ export class DefencePractice {
       const best=root.lines[0],played=root.lines.find(line=>line.moveUci===input.move);
       const reply=(await this.engine.analyze(board.fen())).lines[0];
       if(!reply||!best||!played)throw new Error('Stockfish could not verify this turn. Please retry.');
-      const response=play(board,reply.moveUci);
-      round.moves.push(reply.moveUci);round.notation.push(response.san);
-      result=board.isCheckmate()?{verdict:'missed',message:`Checkmate after ${response.san}.`}:assessDefence(best,played,reply,this.threshold);
-      if(board.isDraw())result={verdict:'holding',message:'Draw reached.'};
+      result=assessDefence(best,played,reply,this.threshold);
+      const seen=round.historical?historicalReply(this.db,profile,board):undefined;
+      const uci=seen?.uci??reply.moveUci;
+      const response=play(board,uci);
+      round.moves.push(uci);round.notation.push(response.san);
+      if(round.historical)round.replySource=seen
+        ? `${response.san} was played in ${seen.games} saved ${seen.games===1?'game':'games'}. Stockfish checked ${reply.moveSan}.`
+        : 'No matching opponent reply. Stockfish played this turn.';
+      if(board.isCheckmate())result={verdict:'missed',message:`Checkmate after ${response.san}.`};
+      if(board.isDraw()&&uci===reply.moveUci)result={verdict:'holding',message:'Draw reached.'};
     }
     if(result.verdict==='missed'&&!round.firstMiss)round.firstMiss=`${learner.san} · ${result.message}`;
     round.verdict=round.firstMiss?'missed':round.verdict==='uncertain'?'uncertain':result.verdict;

@@ -28,7 +28,8 @@ function progressNote(skill: SkillMetric): string {
   return skill.recentTrend;
 }
 
-export function Dashboard({ refreshToken, session, onStartSession, onProfileChanged, onImport, onChooseGames, gameDays, onGameDaysChanged, compact = false }: DashboardProps) {
+export function Dashboard({ refreshToken, session: currentSession, onStartSession, onProfileChanged, onImport, onChooseGames, gameDays, onGameDaysChanged, compact = false }: DashboardProps) {
+  const session=currentSession?.status==="completed"?null:currentSession;
   const [dashboard, setDashboard] = useState<DashboardResponse | null>(null);
   const [error, setError] = useState("");
   const [profiles, setProfiles] = useState<Array<{ id: string; displayName: string }>>([]);
@@ -56,12 +57,13 @@ export function Dashboard({ refreshToken, session, onStartSession, onProfileChan
     return () => { window.removeEventListener("training-completed", load); loadRequest.current?.abort(); };
   }, [refreshToken, gameDays]);
 
+  const [category,setCategory]=useState("");
   const createSession = async (): Promise<void> => {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      const result = await post<TrainingSessionResponse>("/api/v1/training/session", { size: 15, gameDays });
+      const result = await post<TrainingSessionResponse>("/api/v1/training/session", { size: 10, gameDays, category:category||undefined });
       if (result.id) { onStartSession(result); }
       else { load(); }
     } catch (sessionError) {
@@ -84,7 +86,8 @@ export function Dashboard({ refreshToken, session, onStartSession, onProfileChan
   if (compact && dashboard.totals.trainingItems === 0) return error
     ? <div className="panel"><p className="error" role="alert">{error}</p><button onClick={load}>Retry progress</button></div>
     : null;
-  const available = dashboard.practice?.available ?? dashboard.totals.due;
+  const categories=dashboard.practice?.categories??[];
+  const available = category ? categories.find(c=>c.mode===category)?.count??0 : dashboard.practice?.available ?? dashboard.totals.due;
   const remaining = session ? session.remainingCount ?? session.items.length - (session.completedCount ?? 0) : 0;
   return (
     <section className={`dashboard-section${compact ? " dashboard-compact" : ""}`} id="progress" aria-busy={loading}>
@@ -100,7 +103,7 @@ export function Dashboard({ refreshToken, session, onStartSession, onProfileChan
               setBusy(true); setError("");
               try {
                 await post<void>(`/api/v1/profiles/${profileId}/activate`);
-                setActiveProfile(profileId); onProfileChanged();
+                setActiveProfile(profileId); setCategory(""); onProfileChanged();
               } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not change player"); }
               finally { setBusy(false); }
             }}>{(profiles.length ? profiles : [dashboard.profile]).map((profile) => <option key={profile.id} value={profile.id}>{profile.displayName}</option>)}</select>
@@ -112,26 +115,37 @@ export function Dashboard({ refreshToken, session, onStartSession, onProfileChan
               {[1, 2, 7, 30, 90].map(days => <option key={days} value={days}>Last {days} {days === 1 ? "day" : "days"}</option>)}
             </select>
           </label>}
+          {compact && !session && <label>Practice set
+            <select value={category} disabled={busy||loading} onChange={event=>setCategory(event.target.value)}>
+              <option value="">Mixed practice</option>
+              {categories.map(c=><option key={c.mode} value={c.mode}>{c.label} · {Math.min(10,c.count)}</option>)}
+            </select>
+          </label>}
           {(compact || !dashboard.totals.trainingItems) && <button className="secondary" disabled={busy || loading || (dashboard.totals.trainingItems > 0 && !session && available === 0)} onClick={() => dashboard.totals.trainingItems === 0 ? onImport() : session ? onStartSession(session) : void createSession()}>
-            {busy ? "Please wait…" : dashboard.totals.trainingItems === 0 ? "Import a game to begin" : session ? `Continue session · ${remaining} remaining` : available > 0 ? `Start practice · ${Math.min(15, available)} exercises` : "Nothing due now"}
+            {busy ? "Please wait…" : dashboard.totals.trainingItems === 0 ? "Import a game to begin" : session ? `Continue session · ${remaining} remaining` : available > 0 ? `Start practice · ${Math.min(10, available)} ${available===1?"exercise":"exercises"}` : "Nothing due now"}
           </button>}
         </div>
       </div>
       {compact && <>
-      <p className="panel-help" aria-live="polite">{available} exercises due now{gameDays === null ? "" : ` from games played in the last ${gameDays} ${gameDays === 1 ? "day" : "days"}`} · {dashboard.totals.trainingItems} saved in your library.</p>
+      {!session&&<p className="panel-help" aria-live="polite">{available>1?"Up to ":""}{Math.min(10,available)} {available===1?"exercise":"exercises"} in this set{gameDays === null ? "" : ` from games played in the last ${gameDays} ${gameDays === 1 ? "day" : "days"}`} · Optional practice</p>}
       {gameDays !== null && <p className="panel-help">Undated games appear under All game dates.</p>}
       {session && <p className="panel-help">Finish this session to change its filter.</p>}
-      {available === 0 && <p className="panel-help">{dashboard.practice?.nextDueAt ? `Next review: ${new Date(dashboard.practice.nextDueAt).toLocaleString()}.` : "No exercises are due for this game filter. Try a wider time range."}</p>}
+      {!session && available === 0 && <p className="panel-help">{category ? "No more in this category right now. Try another set." : dashboard.practice?.nextDueAt ? `Next review: ${new Date(dashboard.practice.nextDueAt).toLocaleString()}.` : "No exercises are due for this game filter. Try a wider time range."}</p>}
       </>}
       {!compact && <>
-      <div className="dashboard-totals">
-        <div><strong>{Math.max(0,dashboard.totals.trainingItems-(dashboard.practised??0))}</strong><span>not yet practised</span></div>
-        <div><strong>{dashboard.practised??0}</strong><span>exercises practised</span></div>
-        <div><strong>{available}</strong><span>due now{gameDays!==null?` · last ${gameDays} days`:''}</span></div>
-        <div><strong>{dashboard.totals.trainingItems}</strong><span>saved exercises</span></div>
-      </div>
       {dashboard.today&&<TodaySummary counts={dashboard.today}/>}
-      <small>Due includes repeat practice with your current filters. A missed or revealed exercise can return after 10 minutes.</small>
+      <details>
+        <summary>Exercise library · {dashboard.practised??0} practised</summary>
+        <div className="dashboard-totals">
+          <div><strong>{Math.max(0,dashboard.totals.trainingItems-(dashboard.practised??0))}</strong><span>not yet practised</span></div>
+          <div><strong>{dashboard.practised??0}</strong><span>exercises practised</span></div>
+          <div><strong>{dashboard.totals.trainingItems}</strong><span>saved exercises</span></div>
+        </div>
+        {dashboard.practice?.stages&&<>
+          <p>New {dashboard.practice.stages.fresh} · Learning {dashboard.practice.stages.learning} · Due for review {dashboard.practice.stages.due} · Mastered {dashboard.practice.stages.mastered}</p>
+          <small>Mastered means four consecutive passes until the next review. A missed or revealed exercise can return after 10 minutes.</small>
+        </>}
+      </details>
       {dashboard.totals.trainingItems === 0 && <p className="panel-help">Import and analyse a game to begin.</p>}
       <div>
         <div className="panel weakness-panel">

@@ -31,6 +31,31 @@ describe("recommended thinking practice", () => {
     return item;
   }
 
+  it("limits a category to ten, resumes it and preserves unused items",()=>{
+    for(let n=0;n<12;n++)add("Round"+n,"2026-10-26T10:00:00Z");
+    add("Other",null,"candidate_generation");
+    const service=new V1TrainingService(database.connection);
+    expect(service.dashboard().practice?.categories).toContainEqual(expect.objectContaining({mode:"quiet_position",count:12}));
+    expect(()=>service.createSession(50,null,undefined,"invalid")).toThrow();
+    const round=service.createSession(50,null,undefined,"quiet_position");
+    expect(round.items).toHaveLength(10);
+    expect(round.items.every(i=>i.mode==="quiet_position")).toBe(true);
+    expect(service.createSession(10).id).toBe(round.id);
+    expect(service.dashboard().totals.trainingItems).toBe(13);
+  });
+
+  it("balances delayed review with fresh examples and separates future mastery",()=>{
+    const db=database.connection;
+    for(const name of ["Recall","New","Other","Known"])add(name,null);
+    db.prepare("UPDATE review_states SET attempts=4, successes=4,mastery_level=4,due_at='2099-01-01' WHERE item_id LIKE 'item-Known%'").run();
+    db.prepare("UPDATE review_states SET attempts=1 WHERE item_id LIKE 'item-Recall%'").run();
+    const service=new V1TrainingService(db);
+    expect(service.dashboard().practice?.stages).toEqual({fresh:2,due:1,learning:0,mastered:1});
+    const session=service.createSession(2);
+    expect(session.items[0]!.itemId).toContain("Recall");
+    expect(session.items[1]!.itemId).toMatch(/New|Other/);
+  });
+
   it("reduces due work on success and reveal, preserves session progress and never fills with future reviews", () => {
     const first = add("First", "2026-10-26T10:00:00Z"), second = add("Second", "2026-10-26T11:00:00Z");
     const future = add("Future", "2026-10-26T11:00:00Z");

@@ -375,7 +375,8 @@ export class GameReplayService {
     return {points,reviewed,snapshotId:current?.snapshot_id??null};
   }
   /** Only opening a decision commits new replay feedback. */
-  selectAcrossGames(type:GameErrorType,source:GameSource|'all'='all',includeReviewed=false,maxMateIn=mateLimit(this.db,activeProfileId(this.db)??'')):CrossGameSelection {
+  selectAcrossGames(type:GameErrorType,source:GameSource|'all'='all',includeReviewed=false,maxMateIn=mateLimit(this.db,activeProfileId(this.db)??''),exclude:string[]=[]):CrossGameSelection {
+    const seen=new Set(exclude);
     if(!['all','blunder','mistake','inaccuracy','attacking','defending','fork','capture','mates','prevent_mate','opening'].includes(type))throw new Error('Choose a practice type.');
     if(!['all','lichess','chesscom','pgn'].includes(source))throw new Error('Choose a game source.');
     if(!Number.isInteger(maxMateIn)||maxMateIn<1||maxMateIn>4)throw new Error('Choose a mate limit from 1 to 4 moves.');
@@ -396,8 +397,8 @@ export class GameReplayService {
             ['blunder','mistake','inaccuracy'].includes(type)?point.label===`Analysed ${type}`:
             type==='prevent_mate'?!!point.preventMateIn&&point.preventMateIn<=maxMateIn:
             type==='fork'?point.pattern==='fork'&&point.categories?.includes('attacking'):type==='capture'?point.pattern==='material capture'&&point.categories?.includes('attacking'):point.categories?.includes(type as 'attacking'|'defending'|'mates');
-          if(!matches)continue;totalMatches++;
-          if(positions.length<30)positions.push({gameId:game.id,snapshotId:preview.snapshotId,checkpointId:point.id,ply:point.ply,
+          if(!matches||seen.has(game.id+"/"+point.id))continue;totalMatches++;
+          if(positions.length<10)positions.push({gameId:game.id,snapshotId:preview.snapshotId,checkpointId:point.id,ply:point.ply,
             opponent:game.player_color==='white'?game.black_name:game.white_name,playerColor:game.player_color,source:origin,playedAt:game.played_at,label:point.label});
         }
       }

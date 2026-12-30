@@ -429,6 +429,27 @@ not alter your repertoire, recall schedule, played-game history or coverage.
 Manual study PGN import is also available. See the
 [implementation and limits](docs/chessbook-audit/AUTOMATIC_MODEL_GAMES.md).
 
+## Short practice sets and follow-up
+
+**Today → Start daily practice** uses up to five opening responses and ten
+game decisions by default. Saved sessions, selected durations and deliberately
+saved focuses can change the mix. The plan favours recurring errors, delayed
+recall and new examples from different games. A completed plan stays complete.
+
+**Choose your own practice and filters → Practice set** offers up to ten
+exercises in one thinking skill. **My games → Practise across games** filters
+by error, including missed captures, forks, attacking and defending mate.
+Choose **Next set** for different positions in the same visit. Skipping a
+decision does not mark it reviewed. **Progress → Exercise library** shows
+review stages. A first attempt on a drill may still involve a familiar board.
+Compare later games in the learning focus separately from exercise scores.
+
+In a defensive replay, choose **Play on against Stockfish** and enable past
+replies before your first move. The board uses the most frequent legal opponent
+move recorded in distinct games for the active profile at that position.
+Stockfish still tests the strongest reply, and plays when there is no match.
+This sample does not predict the next opponent.
+
 ## Choose how to learn
 
 **Openings → Choose how to learn** separates repertoire practice, review of your
@@ -587,6 +608,20 @@ for release notes.
 | `ACCEPTABLE_TOLERANCE_CP` | `40` | Reply distance from the best line |
 | `MEANINGFUL_LOSS_CP` | `150` | Legacy compatibility setting; does not change current move grades |
 | `LICHESS_API_TOKEN` | empty | Server-side token for Lichess Explorer and private/unlisted Study imports; use `study:read` for Study access |
+| `COACH_HOST` | empty | Optional local Ollama host on port 11434, either `ollama`, loopback or a private IPv4 address |
+| `COACH_MODEL` | empty | Name of an already installed local model |
+
+### Optional move clues
+
+Open **What changes after…?** under the leading opening suggestion or a
+revealed game answer. Local chess rules generate the clues. For optional
+prioritisation, use a trusted, offline Ollama instance on a private network.
+Set both coach variables on Thinking Board and restart the container. No
+model is installed automatically. Only an explicit request sends the generated
+clue sentences to this host over local HTTP. No PGN, FEN, usernames or history
+are included. The response can select one clue by index. Invalid responses,
+busy requests or a 12-second timeout leave the original list in place.
+Clear either variable to disable AI. Training and analysis work without it.
 
 ### Optional faster batches
 
@@ -765,7 +800,7 @@ for scope, limits and validation.
 ### Daily practice and game teaching: v1.5.24
 
 Today offers a short **Start daily practice** routine: up to five opening
-responses followed by up to five exercises from analysed games. Existing
+responses followed by up to ten decisions from analysed games. Existing
 opening recall, guided lessons and thinking sessions are resumed rather than replaced; a plan and its original game filter
 survive reload and midnight. Opening recall and game practice keep separate
 scores. A completed short plan does not mean every due position or the full

@@ -53,7 +53,7 @@ export function DailyPracticePlan({session,refreshToken,gameDays,onOpening,onThi
       {!firstGame&&plan.today&&<TodaySummary counts={plan.today}/>}
       {plan.status==='ready'&&!plan.fixedSession&&<label>Time available
         <select value={plan.minutes??0} disabled={busy} onChange={event=>void changeDuration(Number(event.target.value))}>
-          <option value={0}>Usual short plan</option>
+          <option value={0}>Short plan · up to 10 decisions + 5 openings</option>
           {[15,30,45,60].map(n=><option key={n} value={n}>{n} minutes</option>)}
         </select>
       </label>}
@@ -62,7 +62,7 @@ export function DailyPracticePlan({session,refreshToken,gameDays,onOpening,onThi
       <p>{firstGame?'Bring in a game from Chess.com, Lichess or a PGN. You decide which games to analyse.':plan.status==='completed'?'Your short plan is complete. Anything else today is optional.':plan.message}</p>
       {(plan.openingCount>0||plan.thinkingCount>0)&&<ol className="daily-practice-steps">
         {(plan.minutes?['games','opening']:['opening','games']).map(part=>part==='games'
-          ?plan.thinkingCount>0&&<li key={part}>Game decisions · {plan.thinkingCount} {plan.thinkingCount===1?'exercise':'exercises'}{plan.thinkingDone?' · finished':''}</li>
+          ?plan.thinkingCount>0&&<li key={part}>Game decisions · {plan.status==="ready"&&!plan.fixedSession?"up to ":""}{plan.thinkingSession?.remainingCount??plan.thinkingCount} {(plan.thinkingSession?.remainingCount??plan.thinkingCount)===1?'exercise':'exercises'}{plan.thinkingDone?' · finished':plan.thinkingSession?' remaining':''}</li>
           :plan.openingCount>0&&<li key={part}>{plan.openingKind==='lesson'?'Guided opening lesson':'Opening recall'} · {plan.openingCount} {plan.openingCount===1?'position':'positions'}{plan.openingDone?' · finished':''}</li>)}
       </ol>}
       {plan.status!=='completed'&&<button disabled={busy} onClick={()=>void start()}>{busy?'Starting…':plan.status==='ready'?'Start daily practice':plan.status==='empty'?plan.next==='games'?'Review a game':'Add your first game':plan.next==='opening'?'Resume opening practice':'Continue game practice'}</button>}

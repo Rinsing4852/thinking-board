@@ -1,4 +1,5 @@
 import {gameExercises,practiceToday} from './training/practice-progress.js';
+import {coach} from './move-coach.js';
 import { DefencePractice } from './games/defence-round.js';
 import { AnalysisSchedule, type Sources } from './jobs/analysis-schedule.js';
 import {mateLimit,saveMateLimit} from './training/mate-preference.js';
@@ -173,7 +174,7 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
   const defence=new DefencePractice(database.connection,gameReplay,openingAnalysis,config.meaningfulLossCp);
   app.post('/api/v1/games/:gameId/defence',{schema:{body:{type:'object',additionalProperties:false,
     required:['action','snapshotId','checkpointId'],properties:{
-      action:{enum:['open','move','restart']},snapshotId:{type:'string',maxLength:100},checkpointId:{type:'string',maxLength:150},
+      historical:{type:'boolean'},action:{enum:['open','move','restart']},snapshotId:{type:'string',maxLength:100},checkpointId:{type:'string',maxLength:150},
       revision:{type:'string',maxLength:100},move:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'}
     }}}},async(request,reply)=>{
       try{return await defence.act((request.params as {gameId:string}).gameId,request.body as Parameters<DefencePractice['act']>[1]);}
@@ -181,9 +182,9 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
     });
   app.post('/api/v1/games/practice/selection',{schema:{body:{type:'object',additionalProperties:false,required:['type'],properties:{
     type:{enum:['all','blunder','mistake','inaccuracy','attacking','defending','fork','capture','mates','prevent_mate','opening']},source:{enum:['all','lichess','chesscom','pgn']},
-    includeReviewed:{type:'boolean'},maxMateIn:{type:'integer',minimum:1,maximum:4}}}}},async(request,reply)=>{
-    try{const body=request.body as {type:import('../../../packages/contracts/src/api.js').GameErrorType;source?:import('../../../packages/contracts/src/api.js').GameSource|'all';includeReviewed?:boolean;maxMateIn?:number};
-      return gameReplay.selectAcrossGames(body.type,body.source,body.includeReviewed,body.maxMateIn);
+    exclude:{type:'array',maxItems:5000,items:{type:'string',maxLength:256}},includeReviewed:{type:'boolean'},maxMateIn:{type:'integer',minimum:1,maximum:4}}}}},async(request,reply)=>{
+    try{const body=request.body as {type:import('../../../packages/contracts/src/api.js').GameErrorType;source?:import('../../../packages/contracts/src/api.js').GameSource|'all';includeReviewed?:boolean;maxMateIn?:number;exclude?:string[]};
+      return gameReplay.selectAcrossGames(body.type,body.source,body.includeReviewed,body.maxMateIn,body.exclude);
     }catch(error){return reply.code(400).send({error:error instanceof Error?error.message:'Could not select practice positions.'});}
   });
   app.get("/api/v1/games/:gameId/replay",async(request,reply)=>{
@@ -250,6 +251,14 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
       return {...schedule.status(profileId),available:config.runWorker};
     });
 
+
+  app.post('/api/v1/coach/move',{schema:{body:{type:'object',additionalProperties:false,required:['fen','uci'],properties:{
+    fen:{type:'string',maxLength:120},uci:{type:'string',pattern:'^[a-h][1-8][a-h][1-8][qrbn]?$'},ask:{type:'boolean'}
+  }}}},async(request,reply)=>{
+    const {fen,uci,ask}=request.body as {fen:string;uci:string;ask?:boolean};
+    try{return await coach(fen,uci,ask===true);}
+    catch{return reply.code(400).send({error:'This move is unavailable in this position.'});}
+  });
 
   app.get("/api/v1/health", async () => {
     database.connection.prepare("SELECT 1").get();
@@ -1032,8 +1041,8 @@ export async function buildApp(config: AppConfig): Promise<FastifyInstance> {
 
   app.post("/api/v1/training/session", async (request, reply) => {
     try {
-      const body = (request.body ?? {}) as { size?: unknown; gameDays?: unknown };
-      return v1Training.createSession(typeof body.size === "number" ? body.size : 15, parseGameDays(body.gameDays));
+      const body = (request.body ?? {}) as { size?: unknown; gameDays?: unknown; category?:unknown };
+      return v1Training.createSession(typeof body.size === "number" ? body.size : 10, parseGameDays(body.gameDays),undefined,body.category);
     } catch (error) { return reply.code(400).send({ error: error instanceof Error ? error.message : "Invalid practice settings" }); }
   });
 

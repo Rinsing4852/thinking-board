@@ -4,6 +4,7 @@ import {post} from '../api';
 import {ChessBoard} from './ChessBoard';
 
 export function DefenceBoard({game,point,close}:{game:GameReplayResponse;point:GameReplayCheckpoint;close:()=>void}){
+  const [historical,setHistorical]=useState(false);
   const [round,setRound]=useState<DefenceRound|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   const request=useRef<AbortController|null>(null);
@@ -14,7 +15,7 @@ export function DefenceBoard({game,point,close}:{game:GameReplayResponse;point:G
     setBusy(true);setError('');
     try{
       const next=await post<DefenceRound>('/api/v1/games/'+encodeURIComponent(game.gameId)+'/defence',
-        {action,snapshotId:game.snapshotId,checkpointId:point.id,revision:round?.revision,move},controller.signal);
+        {action,historical,snapshotId:game.snapshotId,checkpointId:point.id,revision:round?.revision,move},controller.signal);
       if(!controller.signal.aborted)setRound(next);
     }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Could not reach Stockfish.');}
     finally{if(request.current===controller){request.current=null;setBusy(false);}}
@@ -25,7 +26,8 @@ export function DefenceBoard({game,point,close}:{game:GameReplayResponse;point:G
     return ()=>{request.current?.abort();request.current=null;};
   },[]);
   return <section className="panel game-replay" aria-label="Defensive sparring">
-    <h2 ref={heading} style={{scrollMarginTop:'100px'}}>Defend against Stockfish</h2>
+    <h2 ref={heading} style={{scrollMarginTop:'100px'}}>{(round?.decisions?round.historical:historical)?'Defend against past replies':'Defend against Stockfish'}</h2>
+    {round?.decisions===0&&<label><input type="checkbox" disabled={busy} checked={historical} onChange={e=>setHistorical(e.target.checked)}/> Use frequent opponent replies from my games when available</label>}
     <p>Avoid checkmate and major losses for three moves. Check what changed, compare candidates and test the reply.</p>
     {round&&<div className="game-replay-layout">
       <div>
@@ -35,6 +37,7 @@ export function DefenceBoard({game,point,close}:{game:GameReplayResponse;point:G
       </div>
       <div aria-live="polite">
         {round.finished&&<h3>{round.verdict==='holding'?'Defence held':round.verdict==='missed'?'Defence breached':'Result uncertain'}</h3>}
+        {round.replySource&&<p>{round.replySource}</p>}
         <p>{round.feedback||'Your move. Look for checks, captures and threats.'}</p>
         {round.finished&&round.firstMiss&&<p>First turning point · {round.firstMiss}</p>}
         <small>Practice only. Your original game, review and recall score stay unchanged.</small>

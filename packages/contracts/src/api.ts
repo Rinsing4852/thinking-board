@@ -1034,7 +1034,7 @@ export interface SkillMetric {
 export interface DashboardResponse {
   today?:TodayCounts;
   practised?:number;
-  practice?: { gameDays: number | null; available: number; nextDueAt: string | null };
+  practice?: { decisions?:number; stages?:{fresh:number;due:number;learning:number;mastered:number}; categories?: Array<{mode:string;label:string;count:number}>; gameDays: number | null; available: number; nextDueAt: string | null };
   profile: { id: string; displayName: string } | null;
   totals: {
     games: number;
@@ -1316,7 +1316,7 @@ export interface GameReviewTeachingLine {
 }
 
 export interface FocusTransferWindow {
- games:number;ownMoves:number;flaggedGames:number;seriousErrors:number;blunders:number;errorsPer100Moves:number|null;
+ games:number;ownMoves:number;flaggedGames:number;seriousErrors:number;blunders:number;errorsPer100Moves:number|null;blundersPer100Moves?:number|null;patternPercent?:number|null;
  from:string|null;to:string|null;gameIds:string[];
  learnerRatings:{min:number;max:number;known:number}|null;opponentRatings:{min:number;max:number;known:number}|null;
 }
@@ -1363,6 +1363,8 @@ export interface RecognitionRound {
 }
 
 export interface DefenceRound {
+  historical?:boolean;
+  replySource?:string;
   revision:string;
   fen:string;
   moves:string[];

@@ -313,7 +313,9 @@ test('explains a recurring game decision, filters grades and saves the matching 
   await expect(page.getByText(/1 of 3 decisions/)).toBeVisible();
   await page.getByRole('button',{name:'Restart defence'}).click();
   await expect(page.getByText(/0 of 3 decisions/)).toBeVisible();
+  await page.getByRole('checkbox',{name:/Use frequent opponent replies/}).check();
   await play('g2','g4');
+  await expect(page.getByText(/Qh4# was played in/)).toBeVisible();
   await expect(page.getByText('Defence breached')).toBeVisible();
   await page.getByRole('button',{name:'Back to review'}).click();
   await expect(page.getByRole('combobox',{name:'Game position',exact:true})).toHaveValue('2');

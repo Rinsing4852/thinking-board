@@ -110,6 +110,8 @@ function episodes(db: SqliteDatabase, runId: string, color: Color, maxMate: numb
       focusId: `${defending ? 'defend' : 'attack'}:${motif === 'fork' ? 'fork' : proof.kind}` } : null;
     const lesson = proof?.kind === 'forced_mate' ? defending ? `Allowed mate in ${proof.mateIn}` : `Missed mate in ${proof.mateIn}`
       : motif === 'fork' ? defending ? 'Allowed a winning fork' : 'Missed a winning fork'
+      : ['skewer','absolute pin','discovered attack'].includes(motif)
+        ? `${defending?'Allowed':'Missed'} ${motif==='absolute pin'?'an':'a'} ${motif}`
         : proof ? defending ? 'Allowed material loss' : 'Missed a chance to win material' : 'A stronger option';
     const opened = pattern && !defending ? openedLine(row, better.root) : null;
     const check=defending&&reply?openedCheck(row.before,row.after,reply.uci):null;

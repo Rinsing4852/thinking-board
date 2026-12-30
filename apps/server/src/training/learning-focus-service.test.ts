@@ -36,6 +36,7 @@ it('[G3_PLAN] builds an explainable recurring focus with distinct games and boun
  const daily=new DailyPracticeService(f.sql,new OpeningReviewService(f.sql),training!);
  expect(daily.get().thinkingCount).toBe(2);
  const session=daily.start(f.profile).thinkingSession!;expect(session.items).toHaveLength(2);
+ expect(session.items.map(i=>i.itemId).sort()).toEqual([...plan.focus!.itemIds].sort());
  expect(new Set(session.items.map(item=>item.itemId)).size).toBe(2);
  expect(f.sql.prepare('SELECT COUNT(*) FROM training_attempts').pluck().get()).toBe(0);
  expect(f.sql.prepare('SELECT COUNT(*) FROM jobs').pluck().get()).toBe(0);
@@ -65,13 +66,14 @@ it('[G3_TRANSFER] separates later games, colour/platform and incomplete grading 
  await analysis!.analyzeGames(more,()=>{});
  let transfer=f.service.get(null,'rapid').focus!.transfer!;
  expect(transfer.before.games).toBe(2);expect(transfer.after.games).toBe(1);expect(transfer.after.flaggedGames).toBe(1);
+ expect(transfer.after.patternPercent).toBe(100);expect(transfer.after.blundersPer100Moves).toBe(transfer.after.blunders*50);
  expect(transfer.after.ownMoves).toBe(2);expect(transfer.after.errorsPer100Moves).not.toBeNull();expect(transfer.after.learnerRatings).toBeNull();
  const laterGame=f.sql.prepare("SELECT id FROM games WHERE black_name='Later'").pluck().get() as string;
  f.sql.prepare("UPDATE games SET headers_json=json_set(headers_json,'$.Site','https://chess.com/game/live/123') WHERE id=?").run(laterGame);
  expect(f.service.get(null,'rapid').focus!.transfer!.after.games).toBe(0);
  f.sql.prepare("UPDATE games SET headers_json=json_remove(headers_json,'$.Site') WHERE id=?").run(laterGame);
  f.sql.prepare("DELETE FROM game_move_quality WHERE move_id=(SELECT id FROM moves WHERE game_id=? AND mover_color='white' LIMIT 1)").run(laterGame);
- transfer=f.service.get(null,'rapid').focus!.transfer!;expect(transfer.after.games).toBe(0);expect(transfer.incompleteGames).toBe(1);
+ transfer=f.service.get(null,'rapid').focus!.transfer!;expect(transfer.after.games).toBe(0);expect(transfer.after.blundersPer100Moves).toBeNull();expect(transfer.incompleteGames).toBe(1);
  // Merely reading the plan creates no extra attempts or analysis jobs.
  expect(f.sql.prepare('SELECT COUNT(*) FROM training_attempts').pluck().get()).toBe(1);
  expect(f.sql.prepare('SELECT COUNT(*) FROM jobs').pluck().get()).toBe(0);

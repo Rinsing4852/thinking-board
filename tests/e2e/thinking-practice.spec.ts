@@ -34,8 +34,8 @@ test("reduces remaining practice, resumes its game filter and completes without 
   const expected = await (await page.request.get("/api/v1/dashboard?gameDays=1")).json();
   const count: number = expected.practice.available;
   expect(count).toBeGreaterThan(0);
-  await expect(page.getByText(`${count} exercises due now from games played in the last 1 day`, { exact: false })).toBeVisible();
-  await page.getByRole("button", { name: `Start practice · ${count} exercises`, exact: true }).click();
+  await expect(page.getByText(`${count} ${count===1?"exercise":"exercises"} in this set from games played in the last 1 day`, { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: `Start practice · ${count} ${count===1?"exercise":"exercises"}`, exact: true }).click();
   const initial = await (await page.request.get("/api/v1/training/session/active")).json();
   expect(initial.gameDays).toBe(1);
   await expect(filter).toBeDisabled();
@@ -75,12 +75,16 @@ test("reduces remaining practice, resumes its game filter and completes without 
   await expect(page.getByRole("button", { name: "Nothing due now", exact: true })).toBeDisabled();
   await expect(filter).toBeEnabled();
   await filter.selectOption("7");
+  const set=page.getByRole("combobox",{name:"Practice set",exact:true});
+  await set.selectOption("blunder_check");
   await page.getByRole("button", { name: /Start practice/ }).click();
   const next = await (await page.request.get("/api/v1/training/session/active")).json();
   expect(next.items.length).toBeGreaterThan(0);
+  expect(next.items.every((item:{mode:string})=>item.mode==="blunder_check")).toBe(true);
   expect(next.items.every((item: { itemId: string }) => !finished.has(item.itemId))).toBe(true);
   await page.screenshot({ path: info.outputPath("remaining-practice.png") });
   await page.goto('/#progress');
+  await page.getByText(/Exercise library ·/).click();
   const totals=page.locator('.dashboard-totals');
   await expect(totals.locator('div').filter({hasText:'exercises practised'}).locator('strong')).toHaveText(String(count));
   await expect(totals.locator('div').filter({hasText:'not yet practised'}).locator('strong')).toHaveText(String(expected.totals.trainingItems-count));

@@ -205,7 +205,7 @@ export function App() {
                 onImport={()=>openGamesAt('import')} onProfile={()=>navigate('profile')} onStateChange={setDailyPlanActive}/>
             </section>
             <section className="trainer-hub" id="trainer">
-              <details className="panel workflow-disclosure thinking-mode-picker manual-practice-options"><summary>Choose your own practice and filters</summary>
+              <details className="panel workflow-disclosure thinking-mode-picker manual-practice-options"><summary>Choose your own practice and filters · sets of up to 10</summary>
 
             <Dashboard compact gameDays={gameDays} onGameDaysChanged={days => { setGameDays(days); setTrainingRequest(null); }} onChooseGames={() => navigate("games")} onImport={() => openGamesAt("import")} refreshToken={refreshToken} session={session} onStartSession={startSession} onProfileChanged={() => {
               setManualPractice(false);setSession(null); setDailyPlanActive(false); setTrainingRequest(null); setProfileEpoch(value=>value+1);setRefreshToken((value) => value + 1);
@@ -243,7 +243,12 @@ export function App() {
               {(session || trainingRequest || manualPractice) && session?.status !== "completed" && activeMode === "quiet_position" && <QuietPositionPanel gameDays={gameDays} refreshToken={refreshToken} requestedItemId={requestedItemId} sessionId={session?.id ?? undefined} onCompleted={() => void continueSession()} />}
               {sessionError && <div className="panel" role="alert">{sessionError} <button onClick={() => void continueSession()}>Retry continuing session</button></div>}
               {sessionAdvancing && <p role="status">Updating your session…</p>}
-              {session?.status === "completed" && <div className="panel session-complete"><h2>Session complete</h2><p>{session.message}</p><button onClick={() => setSession(null)}>Return to practice</button></div>}
+              {session?.status === "completed" && <div className="panel session-complete"><h2>Session complete</h2><p>{session.message}</p><button onClick={() => setSession(null)}>Return to practice</button>
+                <button className="secondary" onClick={()=>{
+                  setSession(null);
+                  const options=document.querySelector<HTMLDetailsElement>('.manual-practice-options');
+                  if(options){options.open=true;options.scrollIntoView({block:'center'});}
+                }}>Choose another set</button></div>}
             </section>
           </>
         )}

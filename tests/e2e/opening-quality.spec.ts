@@ -1593,6 +1593,8 @@ test("draws our strongest move and the three most frequent opponent replies whil
   await expect(choices).toHaveCount(1);
   await expect(choices.getByLabel("Position evaluation", { exact: true })).toContainText("Position: +0.20");
   await expect(choices.getByLabel("Evaluation for e4", { exact: true })).toHaveText("+0.20");
+  await choices.getByText("What changes after e4?",{exact:true}).click();
+  await expect(choices.getByText(/adds central pressure/)).toBeVisible();
   await expect(page.locator(".cg-shapes line[stroke='#15781B']")).toHaveCount(1);
   const initialBoard = page.getByRole("grid", { name: "Repertoire board" });
   await initialBoard.getByRole("gridcell", { name: "e2 white pawn" }).click();

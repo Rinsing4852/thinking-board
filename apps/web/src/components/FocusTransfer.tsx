@@ -8,12 +8,18 @@ function ratings(window:FocusTransferWindow){
 export function FocusTransfer({data,embedded=false}:{data:Transfer|null|undefined;embedded?:boolean}){
  if(!data)return null;
  const small=data.before.games<10||data.after.games<10;
+ const rate=(sample:FocusTransferWindow)=>sample.games
+  ? `${sample.flaggedGames}/${sample.games} (${sample.patternPercent??Math.round(100*sample.flaggedGames/sample.games)}%)`:'—';
  const charts=<>
+  <p>{small
+   ? data.after.games>=10?"Fewer than ten comparable games before study.":`Building a comparison · ${Math.max(0,10-data.after.games)} more later games needed for a ten-game follow-up.`
+   : `This pattern appeared in ${rate(data.before)} games before study and ${rate(data.after)} later games.`}</p>
   <p>First recorded study of this focus: {date(data.practisedAt)}. Up to 20 games on each side of that date; {data.source==='chesscom'?'Chess.com':data.source==='lichess'?'Lichess':'PGN / platform unknown'} · you played {data.playerColor}. Same time control, engine settings and grading method as this focus.</p>
   <div className="quality-table-wrap"><table><caption>Observed game results around practice</caption><thead><tr><th>Measure</th><th>Before study</th><th>Later games</th></tr></thead><tbody>
    <tr><th>Sample</th><td>{sample(data.before)}</td><td>{sample(data.after)}</td></tr>
-   <tr><th>Games with this flagged pattern</th><td>{data.before.games?`${data.before.flaggedGames}/${data.before.games}`:'—'}</td><td>{data.after.games?`${data.after.flaggedGames}/${data.after.games}`:'—'}</td></tr>
+   <tr><th>Games with this flagged pattern</th><td>{rate(data.before)}</td><td>{rate(data.after)}</td></tr>
    <tr><th>All mistakes + blunders per 100 own moves</th><td>{data.before.errorsPer100Moves??'Not enough data'}</td><td>{data.after.errorsPer100Moves??'Not enough data'}</td></tr>
+   <tr><th>Blunders per 100 own moves</th><td>{data.before.blundersPer100Moves??'—'}</td><td>{data.after.blundersPer100Moves??'—'}</td></tr>
    <tr><th>All blunders</th><td>{data.before.games?data.before.blunders:'—'}</td><td>{data.after.games?data.after.blunders:'—'}</td></tr>
   </tbody></table></div>
   {!!data.uncheckedGames&&<p>{data.uncheckedGames} games excluded pending mate verification.</p>}

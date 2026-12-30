@@ -27,15 +27,16 @@ export function focusTransfer(db:SqliteDatabase,games:TransferGame[],items:Array
  // Do not compare colours or playing platforms. Caller has already separated engine settings and time control.
  const scoped=games.filter(game=>game.player_color===anchor.player_color&&gameSource(game.identity_key,game.headers_json)===source);
  const matching=new Set(items.map(item=>item.game_id));let uncheckedGames=0,incompleteGames=0,timingExcludedGames=0;
+ const method=db.prepare('SELECT rule_version FROM game_move_quality WHERE run_id=? LIMIT 1').pluck().get(anchor.run_id);
  const complete=scoped.filter(game=>{
   if(unverified.has(game.id)){uncheckedGames++;return false;}
   const headers=JSON.parse(game.headers_json);
   // A date-only export cannot establish whether a game on the study date came before or after practice.
   if(game.played_at.slice(0,10)===practisedAt.slice(0,10)&&!/^\d{2}:\d{2}:\d{2}$/.test(headers.UTCTime??'')){timingExcludedGames++;return false;}
 
-  const count=db.prepare(`SELECT COUNT(*) AS total,COUNT(ma.move_id) AS assessed,COUNT(q.move_id) AS graded,COUNT(DISTINCT q.rule_version) AS methods FROM moves m LEFT JOIN game_move_quality q ON q.move_id=m.id AND q.run_id=? LEFT JOIN move_assessments ma ON ma.move_id=m.id AND ma.run_id=?
-    WHERE m.game_id=? AND m.mover_color=?`).get(game.run_id,game.run_id,game.id,game.player_color) as {total:number;assessed:number;graded:number;methods:number};
-  if(!count.total||count.total!==count.assessed||count.total!==count.graded||count.methods!==1){incompleteGames++;return false;}return true;
+  const count=db.prepare(`SELECT COUNT(*) AS total,COUNT(ma.move_id) AS assessed,COUNT(q.move_id) AS graded,MIN(q.rule_version) AS method,COUNT(DISTINCT q.rule_version) AS methods FROM moves m LEFT JOIN game_move_quality q ON q.move_id=m.id AND q.run_id=? LEFT JOIN move_assessments ma ON ma.move_id=m.id AND ma.run_id=?
+    WHERE m.game_id=? AND m.mover_color=?`).get(game.run_id,game.run_id,game.id,game.player_color) as {total:number;assessed:number;graded:number;method:string;methods:number};
+  if(!count.total||count.total!==count.assessed||count.total!==count.graded||count.methods!==1||count.method!==method){incompleteGames++;return false;}return true;
  });
  const range=(values:number[])=>values.length?{min:Math.min(...values),max:Math.max(...values),known:values.length}:null;
  const window=(rows:TransferGame[]):FocusTransferWindow=>{
@@ -48,7 +49,10 @@ export function focusTransfer(db:SqliteDatabase,games:TransferGame[],items:Array
    const h=JSON.parse(game.headers_json),rating=Number(h[game.player_color==='white'?'WhiteElo':'BlackElo']),opponent=Number(h[game.player_color==='white'?'BlackElo':'WhiteElo']);
    if(Number.isFinite(rating)&&rating>0)ratings.push(rating);if(Number.isFinite(opponent)&&opponent>0)opponents.push(opponent);
   }
-  return {games:rows.length,ownMoves,flaggedGames:rows.filter(g=>matching.has(g.id)).length,seriousErrors,blunders,
+  const flaggedGames=rows.filter(g=>matching.has(g.id)).length;
+  return {games:rows.length,ownMoves,flaggedGames,seriousErrors,blunders,
+   patternPercent:rows.length?Math.round(100*flaggedGames/rows.length):null,
+   blundersPer100Moves:ownMoves?Math.round(1000*blunders/ownMoves)/10:null,
    errorsPer100Moves:ownMoves?Math.round(1000*seriousErrors/ownMoves)/10:null,
    from:rows.map(g=>g.played_at).sort()[0]??null,to:rows.map(g=>g.played_at).sort().at(-1)??null,
    learnerRatings:range(ratings),opponentRatings:range(opponents),gameIds:rows.map(g=>g.id)};

@@ -7,6 +7,18 @@ export const opponentContinuationLabel = 'What the opponent could do after your 
 /** Checking habits explain verified position evidence; they do not diagnose the player's thinking. */
 export function tacticalLesson(pattern: string, defending: boolean): { warning: string; habit: string } | null {
  const side=defending?'the opponent':'you';
+ if(pattern==='skewer')return {
+  warning:`Skewer. Check whether ${side} can force the king off a line and take the piece behind it.`,
+  habit:'Trace the check past the king. After the king moves, check what can be captured and whether it can be recaptured.'
+ };
+ if(pattern==='absolute pin')return {
+  warning:'Absolute pin. A piece between a sliding attacker and its king cannot move off that line.',
+  habit:'Trace the line to the king. Test whether the pinned piece can be defended or the pin broken before the capture.'
+ };
+ if(pattern==='discovered attack')return {
+  warning:'Discovered attack. One piece moves and opens an attack by a different piece.',
+  habit:'Look back at the square just vacated. Follow the newly opened line and check the capture after the reply.'
+ };
  if(pattern==='fork')return {
   warning:`Check whether ${side} can attack two valuable targets with one move.`,
   habit:defending
